@@ -9,6 +9,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -81,10 +82,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             )
         )
 
-    private val cacheDataSourceFactory = CacheDataSource.Factory()
-        .setCache(MediaCache.get(context))
-        .setUpstreamDataSourceFactory(httpDataSourceFactory)
-        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    /** 缓存初始化失败时为 null，播放走无缓存直连，避免播放页直接崩溃。 */
+    private val cacheDataSourceFactory: CacheDataSource.Factory? =
+        MediaCache.getOrNull(context)?.let { cache ->
+            CacheDataSource.Factory()
+                .setCache(cache)
+                .setUpstreamDataSourceFactory(httpDataSourceFactory)
+                .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        }
 
     private val loadErrorPolicy = MoonLoadErrorHandlingPolicy()
 
@@ -114,6 +119,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var stableSince = 0L
     private var saveJob: Job? = null
     private var tickerJob: Job? = null
+    private var autoNextJob: Job? = null
+    private var retryJob: Job? = null
+    private var retrying = false
     private var endedHandled = false
 
     val variants: List<PlaybackVariant> get() = payload.variants
@@ -140,7 +148,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                // 首帧 15s 即可开始播放；慢速线路仍会继续后台预缓冲到 4 分钟。
+                // 参数顺序：minBuffer / maxBuffer / 首帧与 seek 后开播门槛 / 回缓冲恢复门槛。
+                // 实际首帧只需 2s 播放时长即可开播；minBuffer 是持续保持的低水位（倍速时
+                // Media3 会自动按倍速放大），后台最多预缓冲 4 分钟媒体时长。
                 15_000,
                 240_000,
                 2_000,
@@ -174,6 +184,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _uiState.value = _uiState.value.copy(isPlaying = isPlaying)
             if (isPlaying) {
+                retrying = false
                 endedHandled = false
                 stableSince = System.currentTimeMillis()
             }
@@ -188,13 +199,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 isBuffering = buffering,
                 durationMs = player.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
             )
+            // 播放器刚就绪时立刻补写一次时长，避免历史记录长时间停留在 duration=0。
+            if (playbackState == Player.STATE_READY && player.duration > 0) {
+                saveProgress(force = true)
+            }
             if (playbackState == Player.STATE_ENDED && !endedHandled) {
                 endedHandled = true
                 saveProgress(force = true)
                 if (SettingsRepository.autoNext.value && currentEpisodeIndex < currentVariant.episodes.lastIndex) {
-                    viewModelScope.launch {
+                    val endedEpisode = currentEpisodeIndex
+                    val endedVariant = currentVariantIndex
+                    autoNextJob?.cancel()
+                    autoNextJob = viewModelScope.launch {
                         delay(600)
-                        openEpisode(currentEpisodeIndex + 1, 0, saveCurrent = false)
+                        autoNextJob = null
+                        // 延迟期间用户可能已手动选集/切线路/重播，必须校验后再继续。
+                        if (
+                            endedHandled &&
+                            currentVariantIndex == endedVariant &&
+                            currentEpisodeIndex == endedEpisode &&
+                            player.playbackState == Player.STATE_ENDED
+                        ) {
+                            openEpisode(endedEpisode + 1, 0, saveCurrent = false)
+                        }
                     }
                 } else {
                     _uiState.value = _uiState.value.copy(isPlaying = false)
@@ -244,7 +271,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             positionMs = player.currentPosition.coerceAtLeast(0),
             durationMs = if (duration > 0) duration else state.durationMs,
             bufferedMs = player.bufferedPosition.coerceAtLeast(0),
-            isBuffering = player.playbackState == Player.STATE_BUFFERING,
+            isBuffering = retrying || player.playbackState == Player.STATE_BUFFERING,
             isPlaying = player.isPlaying,
             playbackState = player.playbackState
         )
@@ -257,16 +284,26 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             stableSince = 0L
             if (bufferingSince == 0L) bufferingSince = now
             val bufferedFor = now - bufferingSince
-            if (_uiState.value.speed > 1.25f && bufferedFor > 3_000 && _uiState.value.bufferingHint == null) {
+            if (
+                _uiState.value.smartBuffer &&
+                _uiState.value.speed >= 1.25f &&
+                bufferedFor > 3_000 &&
+                _uiState.value.bufferingHint == null
+            ) {
                 _uiState.value = _uiState.value.copy(
                     bufferingHint = "正在智能缓冲，优先保证倍速流畅"
                 )
             }
-            if (bufferedFor > 6_000 && !emergencyQuality && _uiState.value.smartBuffer) {
+            if (
+                bufferedFor > 6_000 &&
+                player.playWhenReady &&
+                !emergencyQuality &&
+                _uiState.value.smartBuffer
+            ) {
                 emergencyQuality = true
                 applyQualityPolicy(emergency = true)
                 _uiState.value = _uiState.value.copy(
-                    bufferingHint = "网络较慢，已自动切换流畅画质",
+                    bufferingHint = "网络较慢，已启用 480P 画质上限",
                     qualityLabel = "480P"
                 )
             }
@@ -288,28 +325,46 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun handlePlayerError(error: PlaybackException) {
-        val retryable = error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
-            error.errorCode != PlaybackException.ERROR_CODE_DECODING_FAILED &&
-            error.errorCode != PlaybackException.ERROR_CODE_DECODER_INIT_FAILED
-        if (retryable && retryCount < 2) {
+        if (isRetryablePlaybackError(error) && retryCount < 2) {
             retryCount++
+            retrying = true
             val position = player.currentPosition.coerceAtLeast(0)
             _uiState.value = _uiState.value.copy(
                 isBuffering = true,
                 bufferingHint = "连接不稳定，正在自动重试…"
             )
-            viewModelScope.launch {
+            retryJob?.cancel()
+            retryJob = viewModelScope.launch {
                 delay(1_200)
-                openEpisode(currentEpisodeIndex, position, saveCurrent = false, resetRetry = false)
+                retryJob = null
+                openEpisode(
+                    currentEpisodeIndex,
+                    position,
+                    saveCurrent = false,
+                    resetRetry = false,
+                    autoRetry = true
+                )
             }
             return
         }
+        retrying = false
+        autoNextJob?.cancel()
+        val httpStatus = generateSequence<Throwable>(error) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+            .firstOrNull()?.responseCode
         val message = when (error.errorCode) {
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-                "当前线路无法播放（可能受地区限制或片源失效），请切换线路"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> when {
+                httpStatus != null && httpStatus in 500..599 ->
+                    "片源服务器暂时不可用（HTTP $httpStatus），请稍后重试或切换线路"
+                httpStatus != null ->
+                    "当前线路无法播放（HTTP $httpStatus，可能受地区限制或片源失效），请切换线路"
+                else -> "当前线路无法播放（可能受地区限制或片源失效），请切换线路"
+            }
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ->
                 "网络连接失败，请检查网络后重试"
+            PlaybackException.ERROR_CODE_TIMEOUT ->
+                "加载超时，请检查网络后重试或切换线路"
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND ->
                 "片源已失效，请切换线路"
             PlaybackException.ERROR_CODE_DECODING_FAILED,
@@ -327,17 +382,42 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    /**
+     * 只对临时性网络错误做应用层重试；解析失败、404、解码失败等应尽快提示用户换源。
+     */
+    private fun isRetryablePlaybackError(error: PlaybackException): Boolean {
+        return when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+            PlaybackException.ERROR_CODE_TIMEOUT -> true
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                val status = generateSequence<Throwable>(error) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                    .firstOrNull()?.responseCode
+                status == null || status >= 500 || status == 408 || status == 429
+            }
+            else -> false
+        }
+    }
+
     fun openEpisode(
         index: Int,
         startMs: Long = 0L,
         saveCurrent: Boolean = true,
-        resetRetry: Boolean = true
+        resetRetry: Boolean = true,
+        autoRetry: Boolean = false
     ) {
+        autoNextJob?.cancel()
+        autoNextJob = null
+        retryJob?.cancel()
+        retryJob = null
         if (resetRetry) retryCount = 0
         if (currentVariant.episodes.isEmpty()) return
         if (saveCurrent) saveProgress(force = true)
         val safeIndex = index.coerceIn(0, currentVariant.episodes.lastIndex)
         currentEpisodeIndex = safeIndex
+        retrying = autoRetry
         endedHandled = false
         emergencyQuality = false
         bufferingSince = 0L
@@ -350,13 +430,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             .setUri(url)
             .setMediaId("${currentVariant.id}-$safeIndex")
             .build()
+        val dataSourceFactory: DataSource.Factory = cacheDataSourceFactory ?: httpDataSourceFactory
         val source = if (isHls(url)) {
-            HlsMediaSource.Factory(cacheDataSourceFactory)
+            HlsMediaSource.Factory(dataSourceFactory)
                 .setAllowChunklessPreparation(true)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItem)
         } else {
-            ProgressiveMediaSource.Factory(cacheDataSourceFactory)
+            ProgressiveMediaSource.Factory(dataSourceFactory)
                 .setLoadErrorHandlingPolicy(loadErrorPolicy)
                 .createMediaSource(mediaItem)
         }
@@ -374,7 +455,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             variantName = currentVariant.sourceName.ifBlank { currentVariant.source },
             error = null,
             isBuffering = true,
-            bufferingHint = if (_uiState.value.speed > 1.25f) "倍速播放，正在预缓冲…" else null,
+            bufferingHint = when {
+                retrying -> "连接不稳定，正在自动重试…"
+                _uiState.value.speed >= 1.25f -> "倍速播放，正在预缓冲…"
+                else -> null
+            },
             positionMs = startMs,
             bufferedMs = 0,
             durationMs = 0
@@ -384,7 +469,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun switchVariant(index: Int) {
         if (index !in variants.indices || index == currentVariantIndex) return
-        val position = player.currentPosition.coerceAtLeast(0L)
+        // 先按旧线路保存进度，再切换索引，避免把旧线路的位置写到新线路名下。
+        val position = if (player.playbackState == Player.STATE_ENDED) {
+            0L
+        } else {
+            player.currentPosition.coerceAtLeast(0L)
+        }
+        saveProgress(force = true)
         currentVariantIndex = index
         currentEpisodeIndex = currentEpisodeIndex.coerceIn(0, currentVariant.episodes.lastIndex)
         _uiState.value = _uiState.value.copy(
@@ -395,7 +486,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             episodeLabel = episodeLabelFor(currentEpisodeIndex, currentVariant.episodes.size),
             error = null
         )
-        openEpisode(currentEpisodeIndex, position, saveCurrent = true)
+        openEpisode(currentEpisodeIndex, position, saveCurrent = false)
     }
 
     fun setEpisode(index: Int) {
@@ -415,23 +506,42 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun togglePlay() {
+        autoNextJob?.cancel()
         if (_uiState.value.error != null) {
             retry()
+            return
+        }
+        if (player.playbackState == Player.STATE_ENDED) {
+            endedHandled = false
+            player.seekTo(0)
+            player.play()
             return
         }
         if (player.isPlaying) player.pause() else player.play()
     }
 
     fun play() {
-        if (_uiState.value.error != null) retry() else player.play()
+        autoNextJob?.cancel()
+        if (_uiState.value.error != null) {
+            retry()
+            return
+        }
+        if (player.playbackState == Player.STATE_ENDED) {
+            endedHandled = false
+            player.seekTo(0)
+        }
+        player.play()
     }
 
     fun pause() {
+        autoNextJob?.cancel()
         player.pause()
         saveProgress(force = true)
     }
 
     fun seekTo(positionMs: Long) {
+        autoNextJob?.cancel()
+        if (player.playbackState == Player.STATE_ENDED) endedHandled = false
         val duration = player.duration.takeIf { it > 0 } ?: _uiState.value.durationMs
         val target = if (duration > 0) positionMs.coerceIn(0, duration) else positionMs.coerceAtLeast(0)
         player.seekTo(target)
@@ -446,13 +556,16 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val value = speed.coerceIn(0.5f, 3.0f)
         player.setPlaybackSpeed(value)
         _uiState.value = _uiState.value.copy(speed = value)
-        applyQualityPolicy()
+        applyQualityPolicy(emergency = emergencyQuality)
     }
 
     fun setSmartBuffer(enabled: Boolean) {
         SettingsRepository.setSmartBuffer(enabled)
-        _uiState.value = _uiState.value.copy(smartBuffer = enabled)
         emergencyQuality = false
+        _uiState.value = _uiState.value.copy(
+            smartBuffer = enabled,
+            bufferingHint = if (enabled) _uiState.value.bufferingHint else null
+        )
         applyQualityPolicy()
     }
 
@@ -467,8 +580,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
         val speed = _uiState.value.speed
         val (label, width, height, bitrate) = when {
-            emergency || speed > 2.0f -> QualityCap("480P", 854, 480, 1_500_000)
-            speed > 1.25f -> QualityCap("540P", 960, 540, 2_500_000)
+            emergency || speed >= 2.0f -> QualityCap("480P", 854, 480, 1_500_000)
+            speed >= 1.25f -> QualityCap("540P", 960, 540, 2_500_000)
             else -> QualityCap(null, Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
         }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -493,7 +606,21 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun saveProgressAt(position: Long) {
         val variant = currentVariant
         if (variant.episodes.isEmpty()) return
-        val duration = player.duration.takeIf { it > 0 } ?: 0L
+        val existing = WatchHistory.find(payload.groupKey)
+        val preservedDuration = if (
+            existing != null &&
+            existing.variantIndex == currentVariantIndex &&
+            existing.episodeIndex == currentEpisodeIndex &&
+            existing.source == variant.source
+        ) {
+            existing.durationMs
+        } else {
+            0L
+        }
+        // player.stop()/clearMediaItems() 之后时长会暂时不可用，此时不要用 0 覆盖
+        // 同一集已有的时长；新时长就绪后 onPlaybackStateChanged(READY) 会补写。
+        val duration = player.duration.takeIf { it > 0 } ?: preservedDuration
+        val safePosition = if (duration > 0) position.coerceIn(0L, duration) else position.coerceAtLeast(0L)
         val record = WatchRecord(
             groupKey = payload.groupKey,
             title = payload.title,
@@ -504,14 +631,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             sourceName = variant.sourceName,
             variantIndex = currentVariantIndex,
             episodeIndex = currentEpisodeIndex,
-            positionMs = position.coerceAtLeast(0),
+            positionMs = safePosition,
             durationMs = duration,
             episodes = variant.episodes,
             updatedAt = System.currentTimeMillis()
         )
         WatchHistory.upsert(record)
         lastSavedAt = System.currentTimeMillis()
-        lastSavedPosition = position
+        lastSavedPosition = safePosition
         lastSavedEpisode = currentEpisodeIndex
     }
 
@@ -532,7 +659,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun pauseForBackground() {
+        autoNextJob?.cancel()
+        retryJob?.cancel()
+        retryJob = null
+        retrying = false
         player.pause()
+        _uiState.value = _uiState.value.copy(isBuffering = false, bufferingHint = null)
         saveProgress(force = true)
     }
 
@@ -548,6 +680,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         saveProgress(force = true)
         tickerJob?.cancel()
         saveJob?.cancel()
+        autoNextJob?.cancel()
+        retryJob?.cancel()
         player.removeListener(playerListener)
         player.release()
         super.onCleared()
@@ -563,9 +697,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (code != null && code in 400..499 && code != 408 && code != 429) {
                 return C.TIME_UNSET
             }
+            // 保留默认策略对解析失败、文件不存在、位置越界等错误的“立即失败”判定。
+            if (super.getRetryDelayMsFor(loadErrorInfo) == C.TIME_UNSET) {
+                return C.TIME_UNSET
+            }
             return 1_500L
         }
     }
 }
-
-

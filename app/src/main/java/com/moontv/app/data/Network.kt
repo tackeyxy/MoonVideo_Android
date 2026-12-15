@@ -25,6 +25,16 @@ object Network {
         .retryOnConnectionFailure(true)
         .build()
 
+    /** update.json 走代理/直连，单次超时更短，避免一个镜像卡住整次检查。 */
+    val manifest: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .callTimeout(10, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
     val download: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(90, TimeUnit.SECONDS)
@@ -39,7 +49,7 @@ object Network {
      * 不设置 callTimeout，避免大分片在慢速网络下被整体超时打断。
      */
     val playback: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
@@ -68,4 +78,3 @@ object Network {
         }
         .build()
 }
-

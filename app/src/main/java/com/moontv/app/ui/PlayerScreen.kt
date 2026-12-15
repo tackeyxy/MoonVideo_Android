@@ -93,6 +93,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.moontv.app.data.PlaybackVariant
@@ -110,6 +111,7 @@ import com.moontv.app.ui.theme.SpaceSurface
 import com.moontv.app.ui.theme.TextPrimary
 import com.moontv.app.ui.theme.TextSecondary
 import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.util.episodeDisplayIndices
 import com.moontv.app.util.formatDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -271,6 +273,7 @@ fun PlayerScreen(
                     CenterControls(
                         isPlaying = state.isPlaying,
                         isBuffering = state.isBuffering,
+                        isEnded = state.playbackState == Player.STATE_ENDED,
                         bufferingHint = state.bufferingHint,
                         onReplay = { viewModel.seekBy(-10_000L) },
                         onToggle = viewModel::togglePlay,
@@ -401,7 +404,7 @@ private fun PlayerTopBar(
         }
         if (state.qualityLabel != null) {
             InfoPill(
-                text = "${state.qualityLabel} 智能",
+                text = "${state.qualityLabel} 上限",
                 color = MoonCyan,
                 background = Color.Black.copy(alpha = 0.36f)
             )
@@ -442,6 +445,7 @@ private fun PlayerTopBar(
 private fun CenterControls(
     isPlaying: Boolean,
     isBuffering: Boolean,
+    isEnded: Boolean,
     bufferingHint: String?,
     onReplay: () -> Unit,
     onToggle: () -> Unit,
@@ -509,7 +513,11 @@ private fun CenterControls(
         ) {
             Icon(
                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isPlaying) "暂停" else "播放",
+                contentDescription = when {
+                    isEnded -> "重播"
+                    isPlaying -> "暂停"
+                    else -> "播放"
+                },
                 tint = Color.White,
                 modifier = Modifier.size(38.dp)
             )
@@ -755,7 +763,7 @@ private fun PlayerSettingsSheet(
                 )
                 Spacer(Modifier.weight(1f))
                 InfoPill(
-                    text = if (state.qualityLabel != null) "智能画质 ${state.qualityLabel}" else "自动画质",
+                    text = if (state.qualityLabel != null) "画质上限 ${state.qualityLabel}" else "自动画质",
                     color = MoonCyan
                 )
             }
@@ -794,7 +802,7 @@ private fun PlayerSettingsSheet(
                 Column(Modifier.weight(1f)) {
                     Text("智能缓冲", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     Text(
-                        text = "1.25x 以上限制 540P，2x 以上限制 480P；缓冲超过 6 秒会临时降级",
+                        text = "1.25x 及以上限制 540P，2x 及以上限制 480P；缓冲超过 6 秒会临时启用 480P 上限",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextTertiary
                     )
@@ -859,7 +867,7 @@ private fun PlayerEpisodeSheet(
     val gridState = rememberLazyGridState()
     var reversed by remember { mutableStateOf(false) }
     val displayedIndices = remember(episodes.size, reversed) {
-        if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
+        episodeDisplayIndices(episodes.size, reversed)
     }
     val closeAndSelect: (Int) -> Unit = { index ->
         scope.launch {
@@ -976,7 +984,7 @@ private fun PlayerEpisodeSheet(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
                     state = gridState,
-                    contentPadding = PaddingValues(end = 13.dp),
+                    contentPadding = PaddingValues(end = 34.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
@@ -1105,4 +1113,3 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
-

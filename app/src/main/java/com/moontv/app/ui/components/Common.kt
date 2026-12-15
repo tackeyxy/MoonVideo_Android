@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridLayoutInfo
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,8 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -77,6 +76,7 @@ import com.moontv.app.ui.theme.SpaceSurfaceHigh
 import com.moontv.app.ui.theme.TextPrimary
 import com.moontv.app.ui.theme.TextSecondary
 import com.moontv.app.ui.theme.TextTertiary
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -456,9 +456,21 @@ fun FastScrollBar(
     thumbHeight: Dp = 54.dp,
     trackWidth: Dp = 30.dp
 ) {
-    val total = gridState.layoutInfo.totalItemsCount
-    val visible = gridState.layoutInfo.visibleItemsInfo.size
-    if (total <= minItems || visible <= 0 || visible >= total) return
+    fun visibleCount(info: LazyGridLayoutInfo): Int {
+        val viewportHeight = info.viewportSize.height
+        if (viewportHeight <= 0) return info.visibleItemsInfo.size
+        // 预取/屏外项也可能出现在 visibleItemsInfo 中；按视口几何过滤，
+        // 否则 40 集这类“刚好只差一行”的列表会被误判为“全部可见”而隐藏快速条。
+        return info.visibleItemsInfo.count { item ->
+            item.offset.y < viewportHeight && item.offset.y + item.size.height > 0
+        }
+    }
+
+    val layoutInfo = gridState.layoutInfo
+    val total = layoutInfo.totalItemsCount
+    val visible = visibleCount(layoutInfo)
+    val canScroll = gridState.canScrollForward || gridState.canScrollBackward
+    if (total <= minItems || visible <= 0 || !canScroll || visible >= total) return
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -469,30 +481,42 @@ fun FastScrollBar(
         val trackHeightPx = constraints.maxHeight.toFloat()
         val thumbPx = with(density) { thumbHeight.toPx() }
         val maxOffset = (trackHeightPx - thumbPx).coerceAtLeast(1f)
-        var dragStartPx by remember { mutableFloatStateOf(0f) }
-        var dragAmount by remember { mutableFloatStateOf(0f) }
-        var lastTarget by remember { mutableStateOf(-1) }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(total, visible) {
+                // 只以 total / maxOffset 为 key：滚动时 visible 数量会变化，若作为 key
+                // 会导致进行中的拖动手势被重置；进度在回调中实时读取，避免使用旧值。
+                .pointerInput(total, maxOffset) {
+                    var lastTarget = -1
+                    var scrollJob: Job? = null
+                    fun targetAt(y: Float): Int {
+                        val info = gridState.layoutInfo
+                        val currentMaxFirst =
+                            (info.totalItemsCount - visibleCount(info)).coerceAtLeast(1)
+                        val fraction = ((y - thumbPx / 2f) / maxOffset).coerceIn(0f, 1f)
+                        return (fraction * currentMaxFirst).roundToInt()
+                    }
+                    fun scrollToTarget(target: Int) {
+                        lastTarget = target
+                        scrollJob?.cancel()
+                        scrollJob = scope.launch { gridState.scrollToItem(target) }
+                    }
                     detectVerticalDragGestures(
-                        onDragStart = {
-                            dragStartPx = progress * maxOffset
-                            dragAmount = 0f
+                        onDragStart = { offset ->
                             lastTarget = -1
+                            // 以手指落点直接定位，点/拖到哪一段就跳到哪一段。
+                            scrollToTarget(targetAt(offset.y))
                         },
-                        onVerticalDrag = { change, amount ->
+                        onVerticalDrag = { change, _ ->
                             change.consume()
-                            dragAmount += amount
-                            val fraction = ((dragStartPx + dragAmount) / maxOffset).coerceIn(0f, 1f)
-                            val target = (fraction * maxFirst).roundToInt()
+                            val target = targetAt(change.position.y)
                             if (target != lastTarget) {
-                                lastTarget = target
-                                scope.launch { gridState.scrollToItem(target) }
+                                scrollToTarget(target)
                             }
-                        }
+                        },
+                        onDragEnd = { lastTarget = -1 },
+                        onDragCancel = { lastTarget = -1 }
                     )
                 }
         ) {
@@ -569,5 +593,3 @@ fun EmptyState(
         }
     }
 }
-
-

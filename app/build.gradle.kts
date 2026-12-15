@@ -18,6 +18,32 @@ val releaseKeystoreFile = rootProject.file(
     keystoreProperties.getProperty("storeFile", "keystore/moonvideo-release.jks")
 )
 val hasReleaseKeystore = releaseKeystoreFile.exists()
+val releaseStorePassword = keystoreProperties.getProperty("storePassword")
+    ?: System.getenv("MOONVIDEO_STORE_PASSWORD")
+val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")
+    ?: System.getenv("MOONVIDEO_KEY_ALIAS")
+val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")
+    ?: System.getenv("MOONVIDEO_KEY_PASSWORD")
+val buildingRelease = gradle.startParameter.taskNames.any {
+    it.contains("Release", ignoreCase = true)
+}
+if (buildingRelease) {
+    if (!hasReleaseKeystore) {
+        throw GradleException(
+            "Release 构建需要签名文件：请将 moonvideo-release.jks 放到 keystore/ 并配置 " +
+                "keystore.properties（或 MOONVIDEO_* 环境变量）。"
+        )
+    }
+    if (releaseStorePassword.isNullOrBlank() ||
+        releaseKeyAlias.isNullOrBlank() ||
+        releaseKeyPassword.isNullOrBlank()
+    ) {
+        throw GradleException(
+            "缺少签名口令：请配置 keystore.properties 或 MOONVIDEO_STORE_PASSWORD / " +
+                "MOONVIDEO_KEY_ALIAS / MOONVIDEO_KEY_PASSWORD，仓库不提供任何默认口令。"
+        )
+    }
+}
 
 android {
     namespace = "com.moontv.app"
@@ -27,8 +53,8 @@ android {
         applicationId = "com.moontv.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
 
         vectorDrawables.useSupportLibrary = true
 
@@ -37,21 +63,16 @@ android {
     }
 
     signingConfigs {
-        if (hasReleaseKeystore) {
+        if (hasReleaseKeystore &&
+            !releaseStorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
             create("release") {
                 storeFile = releaseKeystoreFile
-                storePassword = keystoreProperties.getProperty(
-                    "storePassword",
-                    System.getenv("MOONVIDEO_STORE_PASSWORD") ?: "MoonVideo2026"
-                )
-                keyAlias = keystoreProperties.getProperty(
-                    "keyAlias",
-                    System.getenv("MOONVIDEO_KEY_ALIAS") ?: "moonvideo"
-                )
-                keyPassword = keystoreProperties.getProperty(
-                    "keyPassword",
-                    System.getenv("MOONVIDEO_KEY_PASSWORD") ?: "MoonVideo2026"
-                )
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -68,7 +89,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (hasReleaseKeystore) {
+            if (signingConfigs.findByName("release") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }

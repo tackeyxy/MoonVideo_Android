@@ -210,7 +210,7 @@ private fun AvailableContent(
 private fun DownloadingContent(version: String, progress: Float) {
     UpdateIcon(Icons.Rounded.CloudDownload, MoonCyan)
     Spacer(Modifier.height(16.dp))
-    DialogTitle("正在下载 v$version", "下载完成后会自动打开安装器")
+    DialogTitle("正在下载 v$version", "下载完成后会自动调起安装器")
     Spacer(Modifier.height(22.dp))
     LinearProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
@@ -244,7 +244,7 @@ private fun DownloadedContent(
 ) {
     UpdateIcon(Icons.Rounded.CheckCircle, MoonCyan)
     Spacer(Modifier.height(16.dp))
-    DialogTitle("v$version 已下载完成", "点击立即安装，完成后即可体验新版本")
+    DialogTitle("v$version 已下载完成", "正在调起安装器，如未自动弹出请点击“立即安装”")
     if (message != null) {
         Spacer(Modifier.height(12.dp))
         Text(

@@ -185,7 +185,7 @@ fun HomeScreen(
             icon = Icons.Rounded.SystemUpdate,
             color = MoonGold,
             title = "自动更新",
-            subtitle = "进入应用即检测新版本，下载后一键安装"
+            subtitle = "每次进入页面自动检测，下载后自动调起安装"
         )
 
         Spacer(Modifier.height(28.dp))
@@ -489,5 +489,4 @@ private fun FeatureRow(
         }
     }
 }
-
 

@@ -136,8 +136,10 @@ fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
         }
     }
 
-    LaunchedEffect(state.submittedQuery) {
-        if (state.allGroups.isNotEmpty()) gridState.scrollToItem(0)
+    LaunchedEffect(state.submittedQuery, state.loading) {
+        // 新搜索开始时列表会被骨架屏替换；结果返回后必须主动回到顶部，
+        // 否则会停留在上一次搜索的滚动位置。
+        if (!state.loading && state.allGroups.isNotEmpty()) gridState.scrollToItem(0)
     }
     LaunchedEffect(state.typeFilter, state.showAll) {
         if (state.allGroups.isNotEmpty()) gridState.scrollToItem(0)
@@ -454,7 +456,7 @@ private fun ColumnScope.ResultsContent(
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         MoonChip(
-            text = "全部 ${state.displayedGroups.size}",
+            text = "全部 ${state.baseCount}",
             selected = state.typeFilter == TypeFilter.ALL,
             onClick = { onFilter(TypeFilter.ALL) }
         )
@@ -513,15 +515,37 @@ private fun ColumnScope.ResultsContent(
                 MoonChip(text = "重新搜索", icon = Icons.Rounded.Search, onClick = onRetry)
             }
         )
-        state.displayedGroups.isEmpty() -> EmptyState(
-            icon = Icons.Rounded.SearchOff,
-            title = "没有找到相关影片",
-            subtitle = "换一个片名或更短的关键词试试",
-            modifier = Modifier.weight(1f),
-            action = {
-                MoonChip(text = "清空搜索", icon = Icons.Rounded.Close, onClick = onClear)
-            }
-        )
+        state.displayedGroups.isEmpty() -> {
+            val onlyWeak = state.hasRelevantFilter && !state.showAll
+            EmptyState(
+                icon = Icons.Rounded.SearchOff,
+                title = if (onlyWeak) "没有找到高度相关的结果" else "没有找到相关影片",
+                subtitle = if (onlyWeak) {
+                    "已过滤 ${state.allGroups.size - state.relevantGroups.size} 个弱相关结果，可查看全部或更换关键词"
+                } else {
+                    "换一个片名、演员或更短的关键词试试"
+                },
+                modifier = Modifier.weight(1f),
+                action = {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onlyWeak) {
+                            MoonChip(
+                                text = "显示全部 ${state.allGroups.size} 条",
+                                onClick = onToggleShowAll
+                            )
+                        }
+                        MoonChip(
+                            text = "清空搜索",
+                            icon = Icons.Rounded.Close,
+                            onClick = onClear
+                        )
+                    }
+                }
+            )
+        }
         else -> {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyVerticalGrid(
@@ -696,6 +720,5 @@ private fun SkeletonGrid() {
         }
     }
 }
-
 
 

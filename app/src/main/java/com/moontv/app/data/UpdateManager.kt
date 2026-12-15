@@ -15,13 +15,15 @@ import kotlinx.serialization.json.Json
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 
 data class UpdateInfo(
     val versionName: String,
     val versionCode: Long = 0,
     val notes: String,
     val downloadUrls: List<String>,
-    val size: Long = 0
+    val size: Long = 0,
+    val sha256: String? = null
 )
 
 enum class InstallResult {
@@ -45,14 +47,22 @@ private data class GitHubRelease(
 private data class GitHubAsset(
     val name: String = "",
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
-    val size: Long = 0
+    val size: Long = 0,
+    /** GitHub Release API 现在会返回 "sha256:..." 摘要；旧数据可能为空。 */
+    val digest: String = ""
 )
 
 object UpdateManager {
     private const val GITHUB_API = "https://api.github.com/repos/${BuildConfig.GITHUB_REPO}"
     private const val RAW_BASE = "https://raw.githubusercontent.com/${BuildConfig.GITHUB_REPO}/main"
+    private const val RELEASE_DOWNLOAD_BASE =
+        "https://github.com/${BuildConfig.GITHUB_REPO}/releases/download"
     private const val STABLE_APK =
         "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/MoonVideo-latest.apk"
+
+    /** 自动检查时，GitHub API 作为 update.json 的兜底最多每 5 分钟请求一次，避免匿名 60 次/小时限流。 */
+    private const val API_FALLBACK_INTERVAL_MS = 5 * 60 * 1000L
+    private const val DEFAULT_NOTES = "修复已知问题，提升播放与缓冲体验。"
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -60,90 +70,182 @@ object UpdateManager {
         isLenient = true
     }
 
+    @Volatile
+    private var lastApiCheckAt = 0L
+    private var releaseEtag: String? = null
+    private var cachedRelease: GitHubRelease? = null
+
     private fun withProxies(url: String): List<String> = listOf(
         url,
         "https://gh-proxy.com/$url",
         "https://ghfast.top/$url"
     )
 
-    private fun rawCandidates(path: String): List<String> = withProxies("$RAW_BASE/$path")
+    /**
+     * 清单放在代理之后、raw 直连之前：国内网络直连 raw 经常超时，
+     * 而 gh-proxy / ghfast 实测更快；直连仍作为最后的兜底。
+     */
+    private fun rawCandidates(path: String): List<String> = listOf(
+        "https://gh-proxy.com/$RAW_BASE/$path",
+        "https://ghfast.top/$RAW_BASE/$path",
+        "$RAW_BASE/$path"
+    )
+
+    /** 优先使用发布者填写的下载地址，再尝试约定命名的固定版本资产，最后回退到 latest。 */
+    private fun releaseDownloadUrls(versionName: String, explicit: List<String>): List<String> =
+        buildList {
+            addAll(explicit)
+            if (versionName.isNotBlank()) {
+                addAll(withProxies("$RELEASE_DOWNLOAD_BASE/v$versionName/MoonVideo-v$versionName.apk"))
+            }
+            addAll(withProxies(STABLE_APK))
+        }.distinct()
+
+    private fun normalizeSha256(value: String): String {
+        val trimmed = value.trim()
+        val hex = if (trimmed.startsWith("sha256:", ignoreCase = true)) {
+            trimmed.substringAfter(':')
+        } else {
+            trimmed
+        }
+        return hex.trim().lowercase()
+    }
+
+    private fun isNewer(info: UpdateInfo, currentName: String, currentCode: Long): Boolean =
+        compareVersions(info.versionName, currentName) > 0 || info.versionCode > currentCode
+
+    /**
+     * 选择要提示的更新：update.json 优先；没有可用清单更新时才采用 GitHub Release API 的结果。
+     * 这样既能保证“每次进页面”都通过清单快速检测，又不会因 API 返回旧 Release 而遮蔽新清单。
+     */
+    internal fun selectUpdate(
+        currentVersionName: String,
+        currentVersionCode: Long,
+        manifest: UpdateInfo?,
+        api: UpdateInfo?
+    ): UpdateInfo? {
+        if (manifest != null && isNewer(manifest, currentVersionName, currentVersionCode)) {
+            return manifest
+        }
+        if (api != null && isNewer(api, currentVersionName, currentVersionCode)) {
+            return api
+        }
+        return null
+    }
+
+    private fun releaseToInfo(release: GitHubRelease): UpdateInfo? {
+        val remoteVersion = normalizeVersion(release.tagName.ifBlank { release.name })
+        if (remoteVersion.isBlank()) return null
+        val versionedName = "MoonVideo-v$remoteVersion.apk"
+        val apkAssets = release.assets.filter { it.name.endsWith(".apk", ignoreCase = true) }
+        val preferred = apkAssets.firstOrNull { it.name.equals(versionedName, ignoreCase = true) }
+            ?: apkAssets.firstOrNull { it.name.contains("latest", ignoreCase = true) }
+            ?: apkAssets.maxByOrNull { it.size }
+        val explicitUrls = buildList {
+            if (!preferred?.browserDownloadUrl.isNullOrBlank()) {
+                addAll(withProxies(preferred!!.browserDownloadUrl))
+            }
+        }
+        return UpdateInfo(
+            versionName = remoteVersion,
+            notes = release.body.ifBlank { DEFAULT_NOTES },
+            downloadUrls = releaseDownloadUrls(remoteVersion, explicitUrls),
+            size = preferred?.size ?: 0L,
+            sha256 = preferred?.digest
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::normalizeSha256)
+                ?.takeIf { it.isNotEmpty() }
+        )
+    }
+
+    private fun manifestToInfo(manifest: UpdateManifest): UpdateInfo? {
+        val version = normalizeVersion(manifest.versionName)
+        if (version.isBlank()) return null
+        val explicitUrls = if (manifest.downloadUrl.isNotBlank()) {
+            withProxies(manifest.downloadUrl)
+        } else {
+            emptyList()
+        }
+        return UpdateInfo(
+            versionName = version,
+            versionCode = manifest.versionCode.toLong(),
+            notes = manifest.notes.ifBlank { DEFAULT_NOTES },
+            downloadUrls = releaseDownloadUrls(version, explicitUrls),
+            size = manifest.size,
+            sha256 = manifest.sha256
+                .takeIf { it.isNotBlank() }
+                ?.let(::normalizeSha256)
+                ?.takeIf { it.isNotEmpty() }
+        )
+    }
 
     fun currentVersionName(): String = BuildConfig.VERSION_NAME.substringBefore("-")
     fun currentVersionCode(): Long = BuildConfig.VERSION_CODE.toLong()
 
-    suspend fun checkForUpdate(): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
-        // 优先使用 GitHub Release API；失败后回退到仓库中的 update.json
-        val release = runCatching { fetchLatestRelease() }.getOrNull()
-        if (release != null) {
-            val remoteVersion = normalizeVersion(release.tagName.ifBlank { release.name })
-            if (remoteVersion.isNotBlank()) {
-                if (compareVersions(remoteVersion, currentVersionName()) <= 0) {
-                    return@withContext Result.success(null)
-                }
-                val apkAssets = release.assets
-                    .filter { it.name.endsWith(".apk", ignoreCase = true) }
-                    .sortedWith(
-                        compareByDescending<GitHubAsset> { it.name.contains("latest", ignoreCase = true) }
-                            .thenByDescending { it.size }
-                    )
-                val urls = buildList {
-                    apkAssets.forEach { addAll(withProxies(it.browserDownloadUrl)) }
-                    addAll(withProxies(STABLE_APK))
-                }.distinct()
-                return@withContext Result.success(
-                    UpdateInfo(
-                        versionName = remoteVersion,
-                        notes = release.body.ifBlank { "修复已知问题，提升播放与缓冲体验。" },
-                        downloadUrls = urls,
-                        size = apkAssets.firstOrNull()?.size ?: 0L
-                    )
-                )
-            }
+    /**
+     * 更新检查顺序：
+     * 1. 每次调用都读取仓库 update.json（主清单，走代理后直连），清单有新版本立即返回；
+     * 2. 清单没有新版本（或清单不可达）时，才查询 GitHub Release API 作为兜底；
+     *    自动检查对 API 有 5 分钟节流，手动检查可强制查询。
+     */
+    suspend fun checkForUpdate(forceApi: Boolean = false): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
+        val manifestResult = runCatching { fetchManifest() }
+        val manifestInfo = manifestResult.getOrNull()?.let(::manifestToInfo)
+        val currentName = currentVersionName()
+        val currentCode = currentVersionCode()
+
+        val manifestUpdate = manifestInfo?.takeIf { isNewer(it, currentName, currentCode) }
+        if (manifestUpdate != null) {
+            return@withContext Result.success(manifestUpdate)
         }
 
-        try {
-            val manifest = fetchManifest()
-            val hasNewVersion = manifest.versionCode > currentVersionCode() ||
-                compareVersions(manifest.versionName, currentVersionName()) > 0
-            if (!hasNewVersion) {
-                Result.success(null)
-            } else {
-                val urls = buildList {
-                    if (manifest.downloadUrl.isNotBlank()) addAll(withProxies(manifest.downloadUrl))
-                    addAll(withProxies(STABLE_APK))
-                }.distinct()
-                Result.success(
-                    UpdateInfo(
-                        versionName = normalizeVersion(manifest.versionName),
-                        versionCode = manifest.versionCode.toLong(),
-                        notes = manifest.notes.ifBlank { "修复已知问题，提升播放与缓冲体验。" },
-                        downloadUrls = urls,
-                        size = manifest.size
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            Result.failure(
+        val now = System.currentTimeMillis()
+        val apiDue = forceApi || now - lastApiCheckAt >= API_FALLBACK_INTERVAL_MS
+        if (!apiDue) {
+            return@withContext Result.success(null)
+        }
+
+        val apiResult = runCatching { fetchLatestRelease() }
+        lastApiCheckAt = System.currentTimeMillis()
+        if (apiResult.isFailure && manifestResult.isFailure) {
+            return@withContext Result.failure(
                 UpdateException(
-                    if (release == null) "无法连接更新服务器，请检查网络后重试"
-                    else "检查更新失败，请稍后重试",
-                    e
+                    "无法连接更新服务器，请检查网络后重试",
+                    apiResult.exceptionOrNull() ?: manifestResult.exceptionOrNull()
                 )
             )
         }
+        val apiInfo = apiResult.getOrNull()?.let(::releaseToInfo)
+        Result.success(selectUpdate(currentName, currentCode, manifestInfo, apiInfo))
     }
 
     private fun fetchLatestRelease(): GitHubRelease {
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url("$GITHUB_API/releases/latest")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "MoonVideo-Android/${currentVersionName()}")
-            .build()
-        Network.update.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw UpdateException("GitHub Release 请求失败：HTTP ${response.code}")
+        val etag = releaseEtag
+        if (!etag.isNullOrBlank()) {
+            builder.header("If-None-Match", etag)
+        }
+        Network.update.newCall(builder.build()).execute().use { response ->
+            if (response.code == 304) {
+                return cachedRelease
+                    ?: throw UpdateException("GitHub Release 返回 304，但本地没有缓存")
+            }
+            if (!response.isSuccessful) {
+                throw UpdateException("GitHub Release 请求失败：HTTP ${response.code}")
+            }
             val body = response.body?.string() ?: throw UpdateException("GitHub Release 返回为空")
-            return json.decodeFromString(GitHubRelease.serializer(), body)
+            val release = try {
+                json.decodeFromString(GitHubRelease.serializer(), body)
+            } catch (e: Exception) {
+                throw UpdateException("GitHub Release 数据解析失败", e)
+            }
+            releaseEtag = response.header("ETag")
+            cachedRelease = release
+            return release
         }
     }
 
@@ -156,7 +258,7 @@ object UpdateManager {
                     .header("Accept", "application/json")
                     .header("User-Agent", "MoonVideo-Android/${currentVersionName()}")
                     .build()
-                Network.update.newCall(request).execute().use { response ->
+                Network.manifest.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw UpdateException("update.json HTTP ${response.code}")
                     val body = response.body?.string() ?: throw UpdateException("update.json 为空")
                     return json.decodeFromString(UpdateManifest.serializer(), body)
@@ -188,17 +290,19 @@ object UpdateManager {
                     .header("User-Agent", Network.USER_AGENT)
                     .header("Accept", "application/vnd.android.package-archive,application/octet-stream,*/*")
                     .build()
+                val digest = MessageDigest.getInstance("SHA-256")
+                var downloaded = 0L
                 Network.download.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw UpdateException("下载失败 HTTP ${response.code}")
                     val body = response.body ?: throw UpdateException("下载内容为空")
                     val total = if (body.contentLength() > 0) body.contentLength() else info.size
-                    var downloaded = 0L
                     body.byteStream().use { input ->
                         FileOutputStream(temp).use { output ->
                             val buffer = ByteArray(64 * 1024)
                             var read: Int
                             while (input.read(buffer).also { read = it } != -1) {
                                 output.write(buffer, 0, read)
+                                digest.update(buffer, 0, read)
                                 downloaded += read
                                 if (total > 0) {
                                     onProgress((downloaded.toFloat() / total).coerceIn(0f, 1f))
@@ -211,7 +315,17 @@ object UpdateManager {
                 if (temp.length() < 1024 * 1024) {
                     throw UpdateException("安装包不完整")
                 }
-                validateApk(context, temp)
+                if (info.size > 0 && downloaded != info.size) {
+                    throw UpdateException("安装包大小不符，请重试")
+                }
+                val actualSha256 = digest.digest().joinToString("") { byte ->
+                    (byte.toInt() and 0xFF).toString(16).padStart(2, '0')
+                }
+                val expectedSha256 = info.sha256?.takeIf { it.isNotBlank() }
+                if (expectedSha256 != null && !actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                    throw UpdateException("安装包摘要校验失败，请重试")
+                }
+                validateApk(context, temp, info)
                 if (target.exists()) target.delete()
                 if (!temp.renameTo(target)) {
                     temp.copyTo(target, overwrite = true)
@@ -231,7 +345,7 @@ object UpdateManager {
         )
     }
 
-    private fun validateApk(context: Context, file: File) {
+    private fun validateApk(context: Context, file: File, expected: UpdateInfo) {
         val info = if (Build.VERSION.SDK_INT >= 33) {
             context.packageManager.getPackageArchiveInfo(
                 file.absolutePath,
@@ -248,17 +362,28 @@ object UpdateManager {
             @Suppress("DEPRECATION")
             info.versionCode.toLong()
         }
-        if (code <= currentVersionCode() &&
-            compareVersions(info.versionName ?: "", currentVersionName()) <= 0
-        ) {
+        val name = normalizeVersion(info.versionName ?: "")
+        if (expected.versionCode > 0 && code != expected.versionCode) {
+            throw UpdateException("安装包版本号不一致")
+        }
+        if (expected.versionName.isNotBlank() && compareVersions(name, expected.versionName) != 0) {
+            throw UpdateException("安装包版本不一致")
+        }
+        if (code <= currentVersionCode() && compareVersions(name, currentVersionName()) <= 0) {
+            throw UpdateException("安装包版本异常")
+        }
+        if (!isNewer(expected, currentVersionName(), currentVersionCode())) {
             throw UpdateException("安装包版本异常")
         }
     }
 
+    fun canInstall(context: Context): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            context.packageManager.canRequestPackageInstalls()
+    }
+
     fun installApk(context: Context, file: File): InstallResult {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !context.packageManager.canRequestPackageInstalls()
-        ) {
+        if (!canInstall(context)) {
             val intent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")
@@ -317,4 +442,3 @@ object UpdateManager {
         return 0
     }
 }
-

@@ -86,12 +86,25 @@ fun buildMovieGroups(results: List<MovieResult>, query: String): List<MovieGroup
         val best = variants.firstOrNull() ?: return@mapNotNull null
         val normalized = normalizeTitle(best.title)
         val isSeries = best.episodes.size > 1
-        val score = when {
+        // 接口也会按演员/简介命中（例如搜“张若昀”时标题里没有关键词），
+        // 因此标题未命中时再匹配简介与类型，避免把演员搜索全部误判为弱相关。
+        val normalizedDescription = normalizeTitle(
+            variants.joinToString(" ") {
+                listOf(it.desc, it.category, it.typeName, it.year).joinToString(" ")
+            }
+        )
+        val titleScore = when {
             normalizedQuery.isEmpty() -> 0
             normalized == normalizedQuery -> 10_000
             normalized.startsWith(normalizedQuery) -> 8_000 + normalizedQuery.length * 10
             normalized.contains(normalizedQuery) -> 6_000 + normalizedQuery.length * 10 -
                 (normalized.length - normalizedQuery.length).coerceAtLeast(0)
+            else -> 0
+        }
+        val score = when {
+            titleScore > 0 -> titleScore
+            normalizedQuery.isNotEmpty() && normalizedDescription.contains(normalizedQuery) ->
+                4_000 + normalizedQuery.length * 10
             else -> 0
         }
         val description = variants.maxByOrNull { it.desc.length }?.desc.orEmpty()

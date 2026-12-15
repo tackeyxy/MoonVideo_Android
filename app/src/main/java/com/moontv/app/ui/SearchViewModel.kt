@@ -6,6 +6,7 @@ import com.moontv.app.data.MovieGroup
 import com.moontv.app.data.SearchHistory
 import com.moontv.app.data.SearchRepository
 import com.moontv.app.data.buildMovieGroups
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,10 +31,13 @@ data class SearchUiState(
     val rawCount: Int = 0
 ) {
     val relevantGroups: List<MovieGroup> = allGroups.filter { it.score > 0 }
-    val hasRelevantFilter: Boolean = relevantGroups.isNotEmpty() && relevantGroups.size < allGroups.size
+    // 即使没有任何标题/简介命中，也要进入“已过滤”状态，让用户可以选择“显示全部”，
+    // 而不是默认把几百条无关结果铺在页面上。
+    val hasRelevantFilter: Boolean = allGroups.isNotEmpty() && relevantGroups.size < allGroups.size
     private val baseGroups: List<MovieGroup> =
         if (hasRelevantFilter && !showAll) relevantGroups else allGroups
 
+    val baseCount: Int = baseGroups.size
     val displayedGroups: List<MovieGroup> = when (typeFilter) {
         TypeFilter.ALL -> baseGroups
         TypeFilter.MOVIE -> baseGroups.filterNot { it.isSeries }
@@ -87,6 +91,8 @@ class SearchViewModel : ViewModel() {
                         error = null
                     )
                 }
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 if (_state.value.submittedQuery != normalized) return@launch
                 _state.update {

@@ -48,7 +48,8 @@ data class WatchRecord(
         ),
         variantIndex = 0,
         episodeIndex = episodeIndex.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)),
-        startPositionMs = positionMs
+        // 已完成的记录从 0 开始重播，避免一打开就停在片尾。
+        startPositionMs = if (completed) 0L else positionMs
     )
 }
 
@@ -121,6 +122,6 @@ data class UpdateManifest(
     val versionCode: Int = 0,
     val notes: String = "",
     val downloadUrl: String = "",
-    val size: Long = 0
+    val size: Long = 0,
+    val sha256: String = ""
 )
-

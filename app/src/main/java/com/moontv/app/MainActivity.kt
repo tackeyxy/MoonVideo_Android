@@ -22,6 +22,7 @@ import com.moontv.app.ui.theme.MoonVideoTheme
 
 class MainActivity : ComponentActivity() {
     private val updateViewModel: UpdateViewModel by viewModels()
+    private var firstStart = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -40,14 +41,17 @@ class MainActivity : ComponentActivity() {
                     onUpdate = updateViewModel::download,
                     onInstall = updateViewModel::install,
                     onDismissError = updateViewModel::dismissError,
-                    onRetry = updateViewModel::checkManually
+                    onRetry = updateViewModel::retry
                 )
             }
         }
 
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
-                updateViewModel.checkOnPageEntered()
+                // 首次启动由 MainApp 的 currentRoute LaunchedEffect 触发检查；
+                // 之后每次回到前台（含从播放页、授权页返回）都在这里补检/续装。
+                updateViewModel.onForeground(triggerCheck = !firstStart)
+                firstStart = false
             }
         })
     }
@@ -61,4 +65,3 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 }
-

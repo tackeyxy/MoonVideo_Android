@@ -97,6 +97,7 @@ import com.moontv.app.ui.theme.SpaceSurfaceHigh
 import com.moontv.app.ui.theme.TextPrimary
 import com.moontv.app.ui.theme.TextSecondary
 import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.util.episodeDisplayIndices
 import com.moontv.app.util.formatDuration
 import kotlinx.coroutines.launch
 
@@ -125,9 +126,11 @@ fun DetailScreen(
     val variant = group.variants.getOrElse(state.variantIndex) { group.variants.first() }
     val episodes = variant.episodes
     val displayedIndices = remember(episodes.size, state.reversed) {
-        if (state.reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
+        episodeDisplayIndices(episodes.size, state.reversed)
     }
-    val currentEpisode = watch?.episodeIndex?.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)) ?: 0
+    // 观看记录只保留一条：切换线路后不要用旧线路的进度去续播新线路。
+    val variantWatch = watch?.takeIf { it.variantIndex == state.variantIndex }
+    val currentEpisode = variantWatch?.episodeIndex?.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)) ?: 0
     var showEpisodeSheet by remember { mutableStateOf(false) }
 
     Box(
@@ -263,10 +266,10 @@ fun DetailScreen(
                             )
                         }
                     }
-                    if (watch != null && watch.durationMs > 0 && !watch.completed) {
+                    if (variantWatch != null && variantWatch.durationMs > 0 && !variantWatch.completed) {
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "上次看到 ${watch.episodeLabel} · ${formatDuration(watch.positionMs)}，点击底部按钮继续播放",
+                            text = "上次看到 ${variantWatch.episodeLabel} · ${formatDuration(variantWatch.positionMs)}，点击底部按钮继续播放",
                             style = MaterialTheme.typography.labelSmall,
                             color = TextTertiary
                         )
@@ -279,7 +282,7 @@ fun DetailScreen(
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     MoviePlayCard(
                         label = "正片",
-                        watching = watch != null && !watch.completed,
+                        watching = variantWatch != null && !variantWatch.completed,
                         onClick = { viewModel.play(context, 0) }
                     )
                 }
@@ -287,7 +290,7 @@ fun DetailScreen(
                 items(displayedIndices, key = { it }) { index ->
                     EpisodeCell(
                         number = index + 1,
-                        selected = index == currentEpisode && watch != null,
+                        selected = index == currentEpisode && variantWatch != null,
                         onClick = { viewModel.play(context, index) }
                     )
                 }
@@ -340,9 +343,17 @@ fun DetailScreen(
         BottomPlayBar(
             episodeCount = episodes.size,
             episodeIndex = currentEpisode,
-            watch = watch,
+            watch = variantWatch,
             onPlay = {
-                val start = if (watch != null && watch.episodeIndex == currentEpisode) watch.positionMs else 0L
+                val start = if (
+                    variantWatch != null &&
+                    variantWatch.episodeIndex == currentEpisode &&
+                    !variantWatch.completed
+                ) {
+                    variantWatch.positionMs
+                } else {
+                    0L
+                }
                 viewModel.play(context, currentEpisode, start)
             },
             onPickEpisode = { showEpisodeSheet = true },
@@ -358,6 +369,7 @@ fun DetailScreen(
             variant = variant,
             episodes = episodes,
             currentEpisode = currentEpisode,
+            hasProgress = variantWatch != null,
             reversed = state.reversed,
             onToggleReverse = viewModel::toggleReverse,
             onDismiss = { showEpisodeSheet = false },
@@ -669,6 +681,7 @@ private fun EpisodePickerSheet(
     variant: MovieResult,
     episodes: List<String>,
     currentEpisode: Int,
+    hasProgress: Boolean,
     reversed: Boolean,
     onToggleReverse: () -> Unit,
     onDismiss: () -> Unit,
@@ -678,7 +691,7 @@ private fun EpisodePickerSheet(
     val scope = rememberCoroutineScope()
     val gridState = rememberLazyGridState()
     val displayedIndices = remember(episodes.size, reversed) {
-        if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
+        episodeDisplayIndices(episodes.size, reversed)
     }
     val closeAndSelect: (Int) -> Unit = { index ->
         scope.launch {
@@ -787,7 +800,7 @@ private fun EpisodePickerSheet(
                     items(displayedIndices, key = { it }) { index ->
                         EpisodeCell(
                             number = index + 1,
-                            selected = index == currentEpisode,
+                            selected = hasProgress && index == currentEpisode,
                             onClick = { closeAndSelect(index) }
                         )
                     }
@@ -803,6 +816,4 @@ private fun EpisodePickerSheet(
         }
     }
 }
-
-
 

@@ -158,7 +158,7 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
         Spacer(Modifier.height(28.dp))
         SectionHeader(
             title = "更新",
-            subtitle = "每次进入应用与页面时自动检测",
+            subtitle = "进入页面自动检测；GitHub 兜底最多每 5 分钟一次",
             modifier = Modifier.padding(bottom = 11.dp)
         )
         GlowCard(modifier = Modifier.fillMaxWidth()) {
@@ -519,7 +519,7 @@ private fun updateStatusText(state: UpdateState): String = when (state) {
     is UpdateState.Checking -> "正在检查新版本…"
     is UpdateState.Available -> "发现新版本 v${state.info.versionName}，建议立即更新"
     is UpdateState.Downloading -> "正在下载 v${state.info.versionName} · ${(state.progress * 100).toInt()}%"
-    is UpdateState.Downloaded -> "v${state.info.versionName} 已下载完成，等待安装"
+    is UpdateState.Downloaded -> state.message ?: "v${state.info.versionName} 已下载完成，正在调起安装器"
     is UpdateState.UpToDate -> "已是最新版本 v${state.versionName}"
     is UpdateState.Error -> state.message
 }
@@ -532,6 +532,5 @@ private fun updateStatusColor(state: UpdateState): Color = when (state) {
     is UpdateState.Error -> MoonCoral
     else -> TextTertiary
 }
-
 
 
