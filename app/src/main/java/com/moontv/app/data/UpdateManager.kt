@@ -59,6 +59,7 @@ object UpdateManager {
         "https://github.com/${BuildConfig.GITHUB_REPO}/releases/download"
     private const val STABLE_APK =
         "https://github.com/${BuildConfig.GITHUB_REPO}/releases/latest/download/MoonVideo-latest.apk"
+    private const val PREFIX_PROXY = "https://v4.gh-proxy.org/"
 
     /** 自动检查时，GitHub API 作为 update.json 的兜底最多每 5 分钟请求一次，避免匿名 60 次/小时限流。 */
     private const val API_FALLBACK_INTERVAL_MS = 5 * 60 * 1000L
@@ -75,21 +76,23 @@ object UpdateManager {
     private var releaseEtag: String? = null
     private var cachedRelease: GitHubRelease? = null
 
+    /** 默认优先走前缀代理下载，代理不可达时再回退直连与其他镜像。 */
     private fun withProxies(url: String): List<String> = listOf(
+        "$PREFIX_PROXY$url",
         url,
         "https://gh-proxy.com/$url",
         "https://ghfast.top/$url"
-    )
+    ).distinct()
 
     /**
-     * 清单放在代理之后、raw 直连之前：国内网络直连 raw 经常超时，
-     * 而 gh-proxy / ghfast 实测更快；直连仍作为最后的兜底。
+     * 清单优先走前缀代理，再尝试其他镜像，最后回退 raw 直连。
      */
     private fun rawCandidates(path: String): List<String> = listOf(
+        "$PREFIX_PROXY$RAW_BASE/$path",
         "https://gh-proxy.com/$RAW_BASE/$path",
         "https://ghfast.top/$RAW_BASE/$path",
         "$RAW_BASE/$path"
-    )
+    ).distinct()
 
     /** 优先使用发布者填写的下载地址，再尝试约定命名的固定版本资产，最后回退到 latest。 */
     private fun releaseDownloadUrls(versionName: String, explicit: List<String>): List<String> =

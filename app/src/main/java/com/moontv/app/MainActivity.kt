@@ -53,6 +53,10 @@ class MainActivity : ComponentActivity() {
                 updateViewModel.onForeground(triggerCheck = !firstStart)
                 firstStart = false
             }
+
+            override fun onStop(owner: LifecycleOwner) {
+                updateViewModel.onBackground()
+            }
         })
     }
 

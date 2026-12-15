@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.3",
-  "versionCode": 4,
-  "notes": "1. 首页精简：移除“更好的观看体验”板块及下方内容。\n2. 设置页精简：移除“关于”板块内容。\n3. 智能缓冲优化：不再降低画质，按倍速与网络状态动态调整预缓冲并加快缓冲恢复，提升正常与倍速播放流畅度。\n4. 仓库清理：移除 Markdown 文档文件。",
-  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.3/MoonVideo-v1.0.3.apk",
-  "size": 3466548,
-  "sha256": "47a9889a17aa0a6b26757f9c2025425e6db678821069d3442a1a6a8ec089071b"
+  "versionName": "1.0.4",
+  "versionCode": 5,
+  "notes": "1. 更新下载默认使用前缀代理 https://v4.gh-proxy.org/，加速国内网络下载。\n2. 新增前台下载服务：应用退到后台或切换页面时更新下载不会中断，通知栏实时显示进度，完成后点击通知即可继续安装。",
+  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.4/MoonVideo-v1.0.4.apk",
+  "size": 3466744,
+  "sha256": "3e536cf3412aa940d54a559ccf411d9638aa0c99f0d8dc46229ecfaaf32f1d4e"
 }

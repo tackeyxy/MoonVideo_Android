@@ -226,7 +226,7 @@ private fun DownloadingContent(version: String, progress: Float) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text("请保持网络连接", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+        Text("后台下载中，切到其他页面也不会中断", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
         Text(
             text = "${(progress * 100).toInt().coerceIn(0, 100)}%",
             style = MaterialTheme.typography.labelLarge,

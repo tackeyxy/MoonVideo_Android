@@ -3,11 +3,13 @@ package com.moontv.app.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.moontv.app.UpdateDownloadService
+import com.moontv.app.UpdateDownloadState
+import com.moontv.app.UpdateDownloadTracker
 import com.moontv.app.data.InstallResult
 import com.moontv.app.data.SettingsRepository
 import com.moontv.app.data.UpdateInfo
 import com.moontv.app.data.UpdateManager
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,16 +41,69 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private var checking = false
     private var pendingCheck = false
     private var pendingManual = false
-    private var downloadJob: Job? = null
     private var awaitingInstallPermission = false
+    private var foreground = false
+    private var pendingInstallOnForeground = false
+
+    init {
+        // 下载在前台服务中继续；这里只同步进度与结果，Activity 重建后仍能接上。
+        viewModelScope.launch {
+            UpdateDownloadTracker.state.collect { task ->
+                when (task) {
+                    is UpdateDownloadState.Downloading -> {
+                        val current = _state.value
+                        if (current is UpdateState.Downloading ||
+                            current is UpdateState.Idle ||
+                            current is UpdateState.Available
+                        ) {
+                            _state.value = UpdateState.Downloading(task.info, task.progress)
+                        }
+                    }
+                    is UpdateDownloadState.Completed -> {
+                        UpdateDownloadTracker.clearTerminal()
+                        if (foreground) {
+                            _state.value = UpdateState.Downloaded(task.info, task.file)
+                            install()
+                        } else {
+                            pendingInstallOnForeground = true
+                            _state.value = UpdateState.Downloaded(
+                                info = task.info,
+                                file = task.file,
+                                message = "下载已完成，返回应用或点击通知继续安装。"
+                            )
+                        }
+                    }
+                    is UpdateDownloadState.Failed -> {
+                        UpdateDownloadTracker.clearTerminal()
+                        _state.value = UpdateState.Error(
+                            task.message,
+                            retryInfo = task.info
+                        )
+                    }
+                    UpdateDownloadState.Idle -> Unit
+                }
+            }
+        }
+    }
 
     /**
      * 首次启动由 MainApp 的路由 LaunchedEffect 触发检查；之后每次回到前台（包括从播放页、
      * 权限页、安装器返回）都会再次检查；若正在等待“安装未知应用”授权，则优先自动续装。
      */
     fun onForeground(triggerCheck: Boolean) {
+        foreground = true
         if (resumePendingInstall()) return
+        val current = _state.value
+        if (current is UpdateState.Downloaded && pendingInstallOnForeground) {
+            pendingInstallOnForeground = false
+            install()
+            return
+        }
         if (triggerCheck) checkOnPageEntered()
+    }
+
+    fun onBackground() {
+        foreground = false
     }
 
     /**
@@ -121,28 +176,16 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun startDownload(info: UpdateInfo) {
-        if (downloadJob?.isActive == true) return
+        if (_state.value is UpdateState.Downloading) return
+        if (UpdateDownloadTracker.state.value is UpdateDownloadState.Downloading) return
+        pendingInstallOnForeground = false
         _state.value = UpdateState.Downloading(info, 0f)
-        downloadJob = viewModelScope.launch {
-            runCatching {
-                UpdateManager.downloadApk(getApplication(), info) { progress ->
-                    _state.value = UpdateState.Downloading(info, progress)
-                }
-            }.onSuccess { file ->
-                _state.value = UpdateState.Downloaded(info, file)
-                // 下载完成后直接调起安装器；若缺少“安装未知应用”权限，会跳到系统授权页。
-                install()
-            }.onFailure { error ->
-                _state.value = UpdateState.Error(
-                    error.message ?: "下载失败，请稍后重试",
-                    retryInfo = info
-                )
-            }
-        }
+        UpdateDownloadService.start(getApplication(), info)
     }
 
     fun install() {
         val downloaded = _state.value as? UpdateState.Downloaded ?: return
+        UpdateDownloadService.cancelResultNotification(getApplication())
         when (UpdateManager.installApk(getApplication(), downloaded.file)) {
             InstallResult.STARTED -> {
                 awaitingInstallPermission = false
@@ -192,6 +235,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             else -> Unit
         }
         awaitingInstallPermission = false
+        pendingInstallOnForeground = false
         _state.value = UpdateState.Idle
     }
 
@@ -201,6 +245,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             current.retryInfo?.let { SettingsRepository.snoozeVersion(it.versionName) }
         }
         awaitingInstallPermission = false
+        pendingInstallOnForeground = false
         _state.value = UpdateState.Idle
     }
 }
