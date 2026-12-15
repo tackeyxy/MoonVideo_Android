@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MoonVideo</string>
+    <string name="app_name_cn">月光影视</string>
+    <string name="search_hint">搜索电影、剧集、关键词</string>
+    <string name="search">搜索</string>
+    <string name="clear">清除</string>
+    <string name="home">首页</string>
+    <string name="settings">设置</string>
+    <string name="continue_watching">继续观看</string>
+    <string name="trending_searches">热门搜索</string>
+    <string name="feature_subtitle">聚合多源 · 自动更新 · 倍速流畅</string>
+    <string name="content_disclaimer">内容来自第三方聚合接口，仅供学习与交流使用</string>
+</resources>

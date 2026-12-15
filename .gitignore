@@ -1,0 +1,20 @@
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/app/build/
+/captures/
+/.externalNativeBuild/
+/.cxx/
+*.hprof
+
+# 发布签名文件不进入公开仓库，避免被用于伪造更新包
+/keystore/
+/keystore.properties
+/release/
+
+/.kotlin/
+/androidx/
+

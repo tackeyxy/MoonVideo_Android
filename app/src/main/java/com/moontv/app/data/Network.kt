@@ -1,0 +1,71 @@
+package com.moontv.app.data
+
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+object Network {
+    const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 12; 22011211C Build/SP1A.210812.016; wv) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 " +
+            "Mobile Safari/537.36"
+
+    val api: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    val update: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(20, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    val download: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.MINUTES)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    /**
+     * 播放数据源复用连接池与 HTTP/2，HLS 分片请求不必反复握手；
+     * 不设置 callTimeout，避免大分片在慢速网络下被整体超时打断。
+     */
+    val playback: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
+        .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
+        .build()
+
+    val image: OkHttpClient = api.newBuilder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .callTimeout(30, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            val host = request.url.host
+            val referer = when {
+                host.contains("dytt") -> "http://129.154.52.248:3000/"
+                else -> null
+            }
+            val next = if (referer != null) {
+                request.newBuilder().header("Referer", referer).build()
+            } else {
+                request
+            }
+            chain.proceed(next)
+        }
+        .build()
+}
+

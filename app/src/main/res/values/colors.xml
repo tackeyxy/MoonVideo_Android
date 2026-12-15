@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="space_black">#070A12</color>
+    <color name="space_surface">#101625</color>
+    <color name="moon_violet">#8B5CF6</color>
+    <color name="moon_cyan">#22D3EE</color>
+    <color name="moon_gold">#FBBF24</color>
+    <color name="text_primary">#F4F6FF</color>
+    <color name="text_secondary">#9AA6C3</color>
+    <color name="transparent">#00000000</color>
+</resources>
