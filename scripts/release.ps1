@@ -41,6 +41,17 @@ $tag = "v$versionName"
 $repo = "tackeyxy/MoonVideo_Android"
 $repoUrl = "https://github.com/$repo"
 
+function Push-WithRetry {
+    param([string]$Ref, [int]$Attempts = 4)
+    for ($i = 1; $i -le $Attempts; $i++) {
+        git push origin $Ref 2>&1 | ForEach-Object { Write-Host $_ }
+        if ($LASTEXITCODE -eq 0) { return }
+        Write-Host "git push $Ref 第 $i 次失败，5 秒后重试..." -ForegroundColor Yellow
+        Start-Sleep -Seconds 5
+    }
+    throw "git push $Ref 失败（已重试 $Attempts 次，请检查网络后重试）"
+}
+
 Write-Host "== MoonVideo release $tag (versionCode=$versionCode) ==" -ForegroundColor Cyan
 if ((git status --porcelain) -and $SkipPush) {
     Write-Host "工作区存在未提交改动，-SkipPush 时不会提交。" -ForegroundColor Yellow
@@ -117,14 +128,12 @@ if (-not $SkipPush) {
         git commit -m "release: MoonVideo $tag"
         if ($LASTEXITCODE -ne 0) { throw "git commit 失败" }
     }
-    git push origin main
-    if ($LASTEXITCODE -ne 0) { throw "git push main 失败" }
+    Push-WithRetry -Ref "main"
     $existingTag = git tag --list $tag
     if (-not $existingTag) {
         git tag -a $tag -m "MoonVideo $tag"
     }
-    git push origin "refs/tags/$tag"
-    if ($LASTEXITCODE -ne 0) { throw "git push tag 失败" }
+    Push-WithRetry -Ref "refs/tags/$tag"
     Write-Host "已推送 main 与 $tag" -ForegroundColor Green
 }
 
@@ -185,7 +194,8 @@ foreach ($asset in @(
     if ($existingAsset) {
         Invoke-RestMethod -Method Delete -Uri "https://api.github.com/repos/$repo/releases/assets/$($existingAsset.id)" -Headers $headers -TimeoutSec 30
     }
-    $uploadUrl = "$uploadBase?name=$([uri]::EscapeDataString($asset.Name))"
+    # 注意花括号：PowerShell 会把 "$uploadBase?name" 整体当成变量名，导致 URL 变成 "=..."。
+    $uploadUrl = "${uploadBase}?name=$([uri]::EscapeDataString($asset.Name))"
     Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers `
         -ContentType "application/vnd.android.package-archive" -InFile $asset.Path -TimeoutSec 600 | Out-Null
     Write-Host "已上传 $($asset.Name)" -ForegroundColor Green
