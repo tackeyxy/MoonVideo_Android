@@ -27,14 +27,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +46,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +72,6 @@ import com.moontv.app.ui.components.moonBackground
 import com.moontv.app.ui.components.titleGradient
 import com.moontv.app.ui.theme.GlassBorder
 import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonGold
 import com.moontv.app.ui.theme.MoonViolet
 import com.moontv.app.ui.theme.MoonVioletLight
 import com.moontv.app.ui.theme.SpaceBlack
@@ -161,52 +156,6 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(32.dp))
-        SectionHeader(
-            title = "更好的观看体验",
-            subtitle = "为长时间追剧与倍速观看而设计",
-            modifier = Modifier.padding(bottom = 14.dp)
-        )
-        FeatureRow(
-            icon = Icons.Rounded.AutoAwesome,
-            color = MoonVioletLight,
-            title = "多源聚合",
-            subtitle = "同一影片自动合并多个线路，播放失败可随时换源"
-        )
-        Spacer(Modifier.height(10.dp))
-        FeatureRow(
-            icon = Icons.Rounded.PlayArrow,
-            color = MoonCyan,
-            title = "倍速也流畅",
-            subtitle = "智能缓冲 + 动态画质上限，1.25x 以上自动优化"
-        )
-        Spacer(Modifier.height(10.dp))
-        FeatureRow(
-            icon = Icons.Rounded.SystemUpdate,
-            color = MoonGold,
-            title = "自动更新",
-            subtitle = "每次进入页面自动检测，下载后自动调起安装"
-        )
-
-        Spacer(Modifier.height(28.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            MoonLogo(showWordmark = false)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "MoonVideo · v${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = "内容来自第三方聚合接口，仅供学习与交流使用",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary.copy(alpha = 0.7f)
-            )
-        }
         Spacer(Modifier.height(130.dp))
     }
 }
@@ -437,53 +386,6 @@ private fun ContinueWatchingCard(record: WatchRecord, onClick: () -> Unit) {
                         .fillMaxWidth(record.progress)
                         .height(3.dp)
                         .background(Brush.horizontalGradient(listOf(MoonViolet, MoonCyan)))
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun FeatureRow(
-    icon: ImageVector,
-    color: Color,
-    title: String,
-    subtitle: String
-) {
-    GlowCard(
-        modifier = Modifier.fillMaxWidth(),
-        corner = 20.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(color.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextTertiary
                 )
             }
         }

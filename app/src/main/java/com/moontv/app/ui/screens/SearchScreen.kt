@@ -378,7 +378,7 @@ private fun DiscoverContent(
                 Spacer(Modifier.height(14.dp))
                 TipsRow("01", "多线路自动聚合", "同一影片的不同片源会合并展示")
                 TipsRow("02", "退出即清空", "搜索框内容不会写入本地存储")
-                TipsRow("03", "倍速优化", "高倍速播放自动降低画质上限，减少卡顿")
+                TipsRow("03", "倍速优化", "保持原始画质，按倍速动态增加预缓冲，减少卡顿")
             }
         }
     }

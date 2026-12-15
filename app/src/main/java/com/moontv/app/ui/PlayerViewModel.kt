@@ -13,16 +13,15 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
-import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import com.moontv.app.data.AdaptiveLoadControl
 import com.moontv.app.data.MediaCache
 import com.moontv.app.data.Network
 import com.moontv.app.data.PlaybackPayload
@@ -54,7 +53,6 @@ data class PlayerUiState(
     val bufferedMs: Long = 0,
     val speed: Float = 1f,
     val smartBuffer: Boolean = true,
-    val qualityLabel: String? = null,
     val bufferingHint: String? = null,
     val error: String? = null,
     val videoWidth: Int = 0,
@@ -92,6 +90,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         }
 
     private val loadErrorPolicy = MoonLoadErrorHandlingPolicy()
+    private val loadControl = AdaptiveLoadControl()
 
     private val player: ExoPlayer
 
@@ -115,7 +114,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var lastSavedPosition = -1L
     private var lastSavedEpisode = -1
     private var bufferingSince = 0L
-    private var emergencyQuality = false
+    private var bufferStressed = false
     private var stableSince = 0L
     private var saveJob: Job? = null
     private var tickerJob: Job? = null
@@ -130,6 +129,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val currentEpisodes: List<String> get() = currentVariant.episodes
 
     init {
+        loadControl.updatePolicy(SettingsRepository.smartBuffer.value, stressed = false)
         player = buildPlayer()
         _uiState.value = PlayerUiState(
             title = payload.title,
@@ -146,21 +146,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun buildPlayer(): ExoPlayer {
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                // 参数顺序：minBuffer / maxBuffer / 首帧与 seek 后开播门槛 / 回缓冲恢复门槛。
-                // 实际首帧只需 2s 播放时长即可开播；minBuffer 是持续保持的低水位（倍速时
-                // Media3 会自动按倍速放大），后台最多预缓冲 4 分钟媒体时长。
-                15_000,
-                240_000,
-                2_000,
-                6_000
-            )
-            .setTargetBufferBytes(192 * 1024 * 1024)
-            .setPrioritizeTimeOverSizeThresholds(true)
-            .setBackBuffer(45_000, true)
-            .setAllocator(DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE))
-            .build()
         val exoPlayer = ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
@@ -280,31 +265,29 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private fun updateBufferingStrategy() {
         val now = System.currentTimeMillis()
         val buffering = player.playbackState == Player.STATE_BUFFERING
+        val smartBuffer = _uiState.value.smartBuffer
         if (buffering) {
             stableSince = 0L
             if (bufferingSince == 0L) bufferingSince = now
             val bufferedFor = now - bufferingSince
-            if (
-                _uiState.value.smartBuffer &&
+            if (smartBuffer && bufferedFor > 2_500) {
+                if (!bufferStressed) {
+                    bufferStressed = true
+                    loadControl.updatePolicy(smartEnabled = true, stressed = true)
+                }
+                if (_uiState.value.bufferingHint == null) {
+                    _uiState.value = _uiState.value.copy(
+                        bufferingHint = "正在加深预缓冲，保持原画质"
+                    )
+                }
+            } else if (
+                smartBuffer &&
                 _uiState.value.speed >= 1.25f &&
-                bufferedFor > 3_000 &&
+                bufferedFor > 1_000 &&
                 _uiState.value.bufferingHint == null
             ) {
                 _uiState.value = _uiState.value.copy(
-                    bufferingHint = "正在智能缓冲，优先保证倍速流畅"
-                )
-            }
-            if (
-                bufferedFor > 6_000 &&
-                player.playWhenReady &&
-                !emergencyQuality &&
-                _uiState.value.smartBuffer
-            ) {
-                emergencyQuality = true
-                applyQualityPolicy(emergency = true)
-                _uiState.value = _uiState.value.copy(
-                    bufferingHint = "网络较慢，已启用 480P 画质上限",
-                    qualityLabel = "480P"
+                    bufferingHint = "正在智能缓冲，保持原画质流畅播放"
                 )
             }
         } else {
@@ -313,12 +296,11 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (player.isPlaying && now - stableSince > 15_000 && retryCount > 0) {
                 retryCount = 0
             }
-            if (emergencyQuality && player.isPlaying && now - stableSince > 15_000) {
-                emergencyQuality = false
-                applyQualityPolicy(emergency = false)
-                _uiState.value = _uiState.value.copy(bufferingHint = null)
+            if (bufferStressed && player.isPlaying && now - stableSince > 20_000) {
+                bufferStressed = false
+                loadControl.updatePolicy(smartEnabled = smartBuffer, stressed = false)
             }
-            if (player.isPlaying && _uiState.value.bufferingHint != null && !emergencyQuality) {
+            if (player.isPlaying && _uiState.value.bufferingHint != null && !retrying) {
                 _uiState.value = _uiState.value.copy(bufferingHint = null)
             }
         }
@@ -419,7 +401,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         currentEpisodeIndex = safeIndex
         retrying = autoRetry
         endedHandled = false
-        emergencyQuality = false
         bufferingSince = 0L
         stableSince = 0L
         lastSavedPosition = -1L
@@ -447,7 +428,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         player.setMediaSource(source, startMs.coerceAtLeast(0L))
         player.prepare()
         player.playWhenReady = true
-        applyQualityPolicy()
+        loadControl.updatePolicy(_uiState.value.smartBuffer, bufferStressed)
         _uiState.value = _uiState.value.copy(
             episodeIndex = safeIndex,
             episodeCount = currentVariant.episodes.size,
@@ -556,47 +537,19 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val value = speed.coerceIn(0.5f, 3.0f)
         player.setPlaybackSpeed(value)
         _uiState.value = _uiState.value.copy(speed = value)
-        applyQualityPolicy(emergency = emergencyQuality)
+        // 不降低画质，仅按新倍速更新智能预缓冲策略。
+        loadControl.updatePolicy(_uiState.value.smartBuffer, bufferStressed)
     }
 
     fun setSmartBuffer(enabled: Boolean) {
         SettingsRepository.setSmartBuffer(enabled)
-        emergencyQuality = false
+        if (!enabled) bufferStressed = false
         _uiState.value = _uiState.value.copy(
             smartBuffer = enabled,
             bufferingHint = if (enabled) _uiState.value.bufferingHint else null
         )
-        applyQualityPolicy()
+        loadControl.updatePolicy(enabled, bufferStressed)
     }
-
-    private fun applyQualityPolicy(emergency: Boolean = false) {
-        if (!_uiState.value.smartBuffer) {
-            _uiState.value = _uiState.value.copy(qualityLabel = null)
-            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
-                .setMaxVideoBitrate(Int.MAX_VALUE)
-                .build()
-            return
-        }
-        val speed = _uiState.value.speed
-        val (label, width, height, bitrate) = when {
-            emergency || speed >= 2.0f -> QualityCap("480P", 854, 480, 1_500_000)
-            speed >= 1.25f -> QualityCap("540P", 960, 540, 2_500_000)
-            else -> QualityCap(null, Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE)
-        }
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .setMaxVideoSize(width, height)
-            .setMaxVideoBitrate(bitrate)
-            .build()
-        _uiState.value = _uiState.value.copy(qualityLabel = label)
-    }
-
-    private data class QualityCap(
-        val label: String?,
-        val width: Int,
-        val height: Int,
-        val bitrate: Int
-    )
 
     fun retry() {
         retryCount = 0

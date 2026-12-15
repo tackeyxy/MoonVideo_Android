@@ -1,7 +1,5 @@
 package com.moontv.app.ui.screens
 
-import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,16 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -222,7 +212,7 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
         Spacer(Modifier.height(28.dp))
         SectionHeader(
             title = "播放体验",
-            subtitle = "针对倍速与弱网环境自动优化",
+            subtitle = "保持原画质，针对倍速与弱网环境自动优化",
             modifier = Modifier.padding(bottom = 11.dp)
         )
         GlowCard(modifier = Modifier.fillMaxWidth()) {
@@ -231,7 +221,7 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
                     icon = Icons.Rounded.Tune,
                     color = MoonCyan,
                     title = "智能缓冲",
-                    subtitle = "倍速播放时自动限制画质上限，缓冲变慢时进一步降级，优先保证流畅",
+                    subtitle = "不限制分辨率与码率，按倍速与网络状态动态调整预缓冲，保持画质同时提升流畅度",
                     checked = smartBuffer,
                     onCheckedChange = SettingsRepository::setSmartBuffer
                 )
@@ -277,61 +267,6 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
                     subtitle = "清除首页的“继续观看”与播放进度",
                     action = "清除",
                     onClick = { showClearHistoryDialog = true }
-                )
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
-        SectionHeader(
-            title = "关于",
-            subtitle = "搜索记录仅保存在内存中，退出应用即清空",
-            modifier = Modifier.padding(bottom = 11.dp)
-        )
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
-            Column {
-                SettingActionRow(
-                    icon = Icons.Rounded.Code,
-                    color = MoonVioletLight,
-                    title = "GitHub 项目",
-                    subtitle = BuildConfig.GITHUB_REPO,
-                    action = "打开",
-                    onClick = {
-                        runCatching {
-                            context.startActivity(
-                                Intent(
-                                    Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/${BuildConfig.GITHUB_REPO}")
-                                )
-                            )
-                        }.onFailure {
-                            Toast.makeText(context, "无法打开浏览器", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                )
-                RowDivider()
-                SettingActionRow(
-                    icon = Icons.Rounded.Link,
-                    color = MoonCyan,
-                    title = "聚合接口",
-                    subtitle = BuildConfig.API_BASE,
-                    action = "复制",
-                    onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(
-                            android.content.ClipData.newPlainText("MoonVideo API", BuildConfig.API_BASE)
-                        )
-                        Toast.makeText(context, "接口地址已复制", Toast.LENGTH_SHORT).show()
-                    }
-                )
-                RowDivider()
-                SettingActionRow(
-                    icon = Icons.Rounded.Info,
-                    color = TextSecondary,
-                    title = "关于 MoonVideo",
-                    subtitle = "内容来自第三方聚合接口，仅供学习交流，请支持正版",
-                    action = null,
-                    onClick = {}
                 )
             }
         }

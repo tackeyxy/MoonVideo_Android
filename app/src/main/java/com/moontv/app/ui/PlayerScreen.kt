@@ -103,7 +103,6 @@ import com.moontv.app.ui.components.MoonChip
 import com.moontv.app.ui.theme.GlassBorder
 import com.moontv.app.ui.theme.MoonCoral
 import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonGold
 import com.moontv.app.ui.theme.MoonViolet
 import com.moontv.app.ui.theme.MoonVioletLight
 import com.moontv.app.ui.theme.SpaceBlack
@@ -401,14 +400,6 @@ private fun PlayerTopBar(
                 color = TextSecondary,
                 maxLines = 1
             )
-        }
-        if (state.qualityLabel != null) {
-            InfoPill(
-                text = "${state.qualityLabel} 上限",
-                color = MoonCyan,
-                background = Color.Black.copy(alpha = 0.36f)
-            )
-            Spacer(Modifier.width(7.dp))
         }
         Box(
             modifier = Modifier
@@ -763,7 +754,7 @@ private fun PlayerSettingsSheet(
                 )
                 Spacer(Modifier.weight(1f))
                 InfoPill(
-                    text = if (state.qualityLabel != null) "画质上限 ${state.qualityLabel}" else "自动画质",
+                    text = if (state.smartBuffer) "原画质 · 智能缓冲" else "原画质",
                     color = MoonCyan
                 )
             }
@@ -802,7 +793,7 @@ private fun PlayerSettingsSheet(
                 Column(Modifier.weight(1f)) {
                     Text("智能缓冲", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
                     Text(
-                        text = "1.25x 及以上限制 540P，2x 及以上限制 480P；缓冲超过 6 秒会临时启用 480P 上限",
+                        text = "保持原始画质，按倍速与实时网络动态增加预缓冲并加快缓冲恢复，不限制分辨率与码率",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextTertiary
                     )

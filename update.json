@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.2",
-  "versionCode": 3,
-  "notes": "1. 修复长选集快速滑动条：拖动/点击不再错位或失效，40 集左右列表也能正常显示滚动条；详情页与播放器内选集一致。\n2. 搜索优化：演员/简介命中的结果不再被误判为弱相关；无相关结果时进入空态并可“显示全部”；新搜索自动回到列表顶部。\n3. 播放优化：播完可重播；最后一集续播不再从片尾开始；修复自动下一集竞态；历史进度不再被 duration=0 覆盖；线路切换与进度归属正确。\n4. 倍速缓冲：画质上限严格按 1.25x / 2x 生效并明确显示为“画质上限”；网络异常重试更克制（解析失败/404/解码错误立即提示换源），错误提示区分 5xx 与 4xx。\n5. 自动更新：以 update.json 为主清单、每次进入页面都会检测；GitHub API 作为兜底并带 ETag 与 5 分钟节流；新增 APK 大小与 SHA-256 校验；下载完成后自动调起安装器，授权返回后自动续装；下载失败“重试”直接重下。\n6. 安全与发布：移除构建脚本中的默认签名口令，Release 构建缺少口令时直接失败；补充发布脚本、离线单元测试与更新说明。",
-  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.2/MoonVideo-v1.0.2.apk",
+  "versionName": "1.0.3",
+  "versionCode": 4,
+  "notes": "1. 首页精简：移除“更好的观看体验”板块及下方内容。\n2. 设置页精简：移除“关于”板块内容。\n3. 智能缓冲优化：不再降低画质，按倍速与网络状态动态调整预缓冲并加快缓冲恢复，提升正常与倍速播放流畅度。\n4. 仓库清理：移除 Markdown 文档文件。",
+  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.3/MoonVideo-v1.0.3.apk",
   "size": 3466548,
-  "sha256": "bc1534a05ae10ed7acb0c256a217d64eec42e45cc3b3bd2ddaee3a72958e5ed7"
+  "sha256": "47a9889a17aa0a6b26757f9c2025425e6db678821069d3442a1a6a8ec089071b"
 }
