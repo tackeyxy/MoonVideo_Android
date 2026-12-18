@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
@@ -85,11 +86,15 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoilApi::class)
 @Composable
-fun SettingsScreen(updateViewModel: UpdateViewModel) {
+fun SettingsScreen(
+    updateViewModel: UpdateViewModel,
+    onDownloadUpdate: () -> Unit
+) {
     val context = LocalContext.current
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val smartBuffer by SettingsRepository.smartBuffer.collectAsStateWithLifecycle()
     val autoNext by SettingsRepository.autoNext.collectAsStateWithLifecycle()
+    val autoFallback by SettingsRepository.autoFallback.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var cacheSize by remember { mutableLongStateOf(0L) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
@@ -148,7 +153,7 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
         Spacer(Modifier.height(28.dp))
         SectionHeader(
             title = "更新",
-            subtitle = "进入页面自动检测；GitHub 兜底最多每 5 分钟一次",
+            subtitle = "自动检查每 5 分钟节流，手动检查可立即刷新",
             modifier = Modifier.padding(bottom = 11.dp)
         )
         GlowCard(modifier = Modifier.fillMaxWidth()) {
@@ -197,7 +202,7 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
                         enabled = updateState !is UpdateState.Downloading,
                         onClick = {
                             when (updateState) {
-                                is UpdateState.Available -> updateViewModel.download()
+                                is UpdateState.Available -> onDownloadUpdate()
                                 is UpdateState.Downloaded -> updateViewModel.install()
                                 is UpdateState.Downloading -> Unit
                                 else -> updateViewModel.checkManually()
@@ -239,6 +244,15 @@ fun SettingsScreen(updateViewModel: UpdateViewModel) {
                     subtitle = "当前集播放结束后自动播放下一集",
                     checked = autoNext,
                     onCheckedChange = SettingsRepository::setAutoNext
+                )
+                RowDivider()
+                SettingSwitchRow(
+                    icon = Icons.Rounded.SwapVert,
+                    color = MoonGold,
+                    title = "线路自动切换",
+                    subtitle = "当前线路连续失败时自动尝试其它可用线路",
+                    checked = autoFallback,
+                    onCheckedChange = SettingsRepository::setAutoFallback
                 )
             }
         }
@@ -454,7 +468,7 @@ private fun updateStatusText(state: UpdateState): String = when (state) {
     is UpdateState.Checking -> "正在检查新版本…"
     is UpdateState.Available -> "发现新版本 v${state.info.versionName}，建议立即更新"
     is UpdateState.Downloading -> "正在下载 v${state.info.versionName} · ${(state.progress * 100).toInt()}%"
-    is UpdateState.Downloaded -> state.message ?: "v${state.info.versionName} 已下载完成，正在调起安装器"
+    is UpdateState.Downloaded -> state.message ?: "v${state.info.versionName} 已下载完成，点击立即安装"
     is UpdateState.UpToDate -> "已是最新版本 v${state.versionName}"
     is UpdateState.Error -> state.message
 }

@@ -2,11 +2,14 @@ package com.moontv.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.moontv.app.BuildConfig
+import com.moontv.app.util.sha256Hex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -17,6 +20,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 
+@Serializable
 data class UpdateInfo(
     val versionName: String,
     val versionCode: Long = 0,
@@ -63,6 +67,8 @@ object UpdateManager {
 
     /** 自动检查时，GitHub API 作为 update.json 的兜底最多每 5 分钟请求一次，避免匿名 60 次/小时限流。 */
     private const val API_FALLBACK_INTERVAL_MS = 5 * 60 * 1000L
+    /** 自动检查对 update.json 同样做 5 分钟节流，避免每次切页面或退出播放页都访问多个镜像。 */
+    private const val MANIFEST_AUTO_INTERVAL_MS = 5 * 60 * 1000L
     private const val DEFAULT_NOTES = "修复已知问题，提升播放与缓冲体验。"
 
     private val json = Json {
@@ -73,6 +79,11 @@ object UpdateManager {
 
     @Volatile
     private var lastApiCheckAt = 0L
+    @Volatile
+    private var lastManifestCheckAt = 0L
+    @Volatile
+    private var lastManifestFetchSucceeded = false
+    private var cachedManifest: UpdateInfo? = null
     private var releaseEtag: String? = null
     private var cachedRelease: GitHubRelease? = null
 
@@ -184,37 +195,56 @@ object UpdateManager {
 
     fun currentVersionName(): String = BuildConfig.VERSION_NAME.substringBefore("-")
     fun currentVersionCode(): Long = BuildConfig.VERSION_CODE.toLong()
+    fun isNewerThanCurrent(info: UpdateInfo): Boolean =
+        isNewer(info, currentVersionName(), currentVersionCode())
 
     /**
      * 更新检查顺序：
-     * 1. 每次调用都读取仓库 update.json（主清单，走代理后直连），清单有新版本立即返回；
-     * 2. 清单没有新版本（或清单不可达）时，才查询 GitHub Release API 作为兜底；
-     *    自动检查对 API 有 5 分钟节流，手动检查可强制查询。
+     * 1. 自动检查每 5 分钟读取一次 update.json（手动检查可强制刷新），有更新立即返回；
+     * 2. 清单没有新版本时查询 GitHub Release API 兜底，自动检查同样节流 5 分钟。
      */
-    suspend fun checkForUpdate(forceApi: Boolean = false): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
-        val manifestResult = runCatching { fetchManifest() }
-        val manifestInfo = manifestResult.getOrNull()?.let(::manifestToInfo)
+    suspend fun checkForUpdate(force: Boolean = false): Result<UpdateInfo?> = withContext(Dispatchers.IO) {
         val currentName = currentVersionName()
         val currentCode = currentVersionCode()
+        val now = System.currentTimeMillis()
+        val manifestDue = force || now - lastManifestCheckAt >= MANIFEST_AUTO_INTERVAL_MS
+        var manifestFailure: Throwable? = null
+        if (manifestDue) {
+            val manifestResult = runCatching { fetchManifest() }
+            lastManifestCheckAt = System.currentTimeMillis()
+            manifestResult.onSuccess {
+                cachedManifest = manifestToInfo(it)
+                lastManifestFetchSucceeded = true
+            }
+            manifestResult.onFailure {
+                lastManifestFetchSucceeded = false
+                manifestFailure = it
+            }
+        }
+        val manifestInfo = cachedManifest
 
         val manifestUpdate = manifestInfo?.takeIf { isNewer(it, currentName, currentCode) }
         if (manifestUpdate != null) {
             return@withContext Result.success(manifestUpdate)
         }
 
-        val now = System.currentTimeMillis()
-        val apiDue = forceApi || now - lastApiCheckAt >= API_FALLBACK_INTERVAL_MS
+        val apiDue = force || System.currentTimeMillis() - lastApiCheckAt >= API_FALLBACK_INTERVAL_MS
         if (!apiDue) {
+            if (manifestDue && !lastManifestFetchSucceeded && manifestFailure != null) {
+                return@withContext Result.failure(
+                    UpdateException("无法连接更新服务器，请检查网络后重试", manifestFailure)
+                )
+            }
             return@withContext Result.success(null)
         }
 
         val apiResult = runCatching { fetchLatestRelease() }
         lastApiCheckAt = System.currentTimeMillis()
-        if (apiResult.isFailure && manifestResult.isFailure) {
+        if (apiResult.isFailure && !lastManifestFetchSucceeded) {
             return@withContext Result.failure(
                 UpdateException(
                     "无法连接更新服务器，请检查网络后重试",
-                    apiResult.exceptionOrNull() ?: manifestResult.exceptionOrNull()
+                    apiResult.exceptionOrNull() ?: manifestFailure
                 )
             )
         }
@@ -349,18 +379,18 @@ object UpdateManager {
     }
 
     private fun validateApk(context: Context, file: File, expected: UpdateInfo) {
-        val info = if (Build.VERSION.SDK_INT >= 33) {
-            context.packageManager.getPackageArchiveInfo(
-                file.absolutePath,
-                android.content.pm.PackageManager.PackageInfoFlags.of(0)
-            )
+        val signingFlags = if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
         } else {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-        } ?: throw UpdateException("无法解析安装包")
+            PackageManager.GET_SIGNATURES
+        }
+        val info = packageArchiveInfo(context, file, signingFlags)
+            ?: throw UpdateException("无法解析安装包")
         if (info.packageName != context.packageName) {
             throw UpdateException("安装包包名不匹配")
         }
+        verifyArchiveSigner(context, info, signingFlags)
         val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else {
             @Suppress("DEPRECATION")
             info.versionCode.toLong()
@@ -378,6 +408,74 @@ object UpdateManager {
         if (!isNewer(expected, currentVersionName(), currentVersionCode())) {
             throw UpdateException("安装包版本异常")
         }
+    }
+
+    private fun packageArchiveInfo(
+        context: Context,
+        file: File,
+        flags: Int
+    ): PackageInfo? {
+        val pm = context.packageManager
+        return if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageArchiveInfo(file.absolutePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(file.absolutePath, flags)
+        }
+    }
+
+    private fun installedPackageInfo(
+        context: Context,
+        flags: Int
+    ): PackageInfo? {
+        val pm = context.packageManager
+        return if (Build.VERSION.SDK_INT >= 33) {
+            pm.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, flags)
+        }
+    }
+
+    private fun verifyArchiveSigner(
+        context: Context,
+        archiveInfo: PackageInfo,
+        flags: Int
+    ) {
+        val installedInfo = installedPackageInfo(context, flags)
+            ?: throw UpdateException("无法读取当前应用签名")
+        val installedDigests = activeSignerDigests(installedInfo)
+        val archiveDigests = activeSignerDigests(archiveInfo)
+        if (installedDigests.isEmpty() || archiveDigests.isEmpty()) {
+            throw UpdateException("无法校验证书签名")
+        }
+        if (archiveDigests == installedDigests) return
+
+        // 兼容 Android 密钥轮换：新安装包的签名历史应包含当前已安装应用的证书。
+        val archiveHistory = signingHistoryDigests(archiveInfo)
+        if (archiveHistory.isNotEmpty() && installedDigests.any { it in archiveHistory }) return
+        throw UpdateException("安装包签名与当前应用不一致")
+    }
+
+    private fun activeSignerDigests(info: PackageInfo): Set<String> {
+        if (Build.VERSION.SDK_INT >= 28) {
+            return info.signingInfo?.apkContentsSigners.orEmpty()
+                .map { sha256Hex(it.toByteArray()) }
+                .toSet()
+        }
+        @Suppress("DEPRECATION")
+        return info.signatures.orEmpty()
+            .map { sha256Hex(it.toByteArray()) }
+            .toSet()
+    }
+
+    private fun signingHistoryDigests(info: PackageInfo): Set<String> {
+        if (Build.VERSION.SDK_INT < 28) return emptySet()
+        val signingInfo = info.signingInfo ?: return emptySet()
+        if (!signingInfo.hasPastSigningCertificates()) return emptySet()
+        return signingInfo.signingCertificateHistory.orEmpty()
+            .map { sha256Hex(it.toByteArray()) }
+            .toSet()
     }
 
     fun canInstall(context: Context): Boolean {

@@ -1,46 +1,45 @@
 package com.moontv.app.data
 
+import com.moontv.app.BuildConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import java.io.IOException
-import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 class SearchException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
- * 仅使用 API.TXT 中提供的搜索接口。
+ * 搜索接口客户端。
  * 接口需要通过 Cookie 传递访问口令，并且返回的是多线路聚合结果。
  */
-object SearchRepository {
-    private const val BASE_URL = "http://129.154.52.248:3000"
-    private const val AUTH_COOKIE = "auth={\"role\":\"user\",\"password\":\"654321\"}"
-    private const val USER_AGENT =
-        "Mozilla/5.0 (Linux; Android 12; 22011211C Build/SP1A.210812.016; wv) " +
-            "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 " +
-            "Mobile Safari/537.36"
-
-    private val json = Json {
+internal class SearchClient(
+    baseUrl: String,
+    authCookie: String,
+    private val client: OkHttpClient = Network.api,
+    private val retryDelayMs: (Int) -> Long = { attempt -> 700L * (attempt + 1) },
+    private val json: Json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
         isLenient = true
     }
-
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(15, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build()
-
+) {
+    private val normalizedBaseUrl = baseUrl.trim().trimEnd('/')
+    private val normalizedCookie = authCookie.trim()
     private val cacheLock = Any()
     private val memoryCache = LinkedHashMap<String, List<MovieResult>>(8, 0.75f, true)
 
@@ -72,7 +71,14 @@ object SearchRepository {
 
         getCached(keyword)?.let { return@withContext it }
 
-        val url = BASE_URL.toHttpUrl().newBuilder()
+        if (normalizedCookie.isBlank()) {
+            throw SearchException("未配置搜索接口访问口令，请在 moonvideo.properties 中设置 apiCookie")
+        }
+        if (normalizedBaseUrl.isBlank()) {
+            throw SearchException("未配置搜索接口地址，请在 moonvideo.properties 中设置 apiBase")
+        }
+
+        val url = normalizedBaseUrl.toHttpUrl().newBuilder()
             .addPathSegments("api/search")
             .addQueryParameter("q", keyword)
             .build()
@@ -82,15 +88,16 @@ object SearchRepository {
             .header("Accept", "*/*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7")
             .header("X-Requested-With", "com.moontv.app")
-            .header("Referer", "$BASE_URL/search")
-            .header("Cookie", AUTH_COOKIE)
-            .header("User-Agent", USER_AGENT)
+            .header("Referer", "$normalizedBaseUrl/search")
+            .header("Cookie", normalizedCookie)
+            .header("User-Agent", Network.USER_AGENT)
             .build()
 
         var lastError: Exception? = null
         repeat(3) { attempt ->
+            coroutineContext.ensureActive()
             try {
-                client.newCall(request).execute().use { response ->
+                executeCancellable(request).use { response ->
                     if (!response.isSuccessful) {
                         val error = SearchException(
                             when (response.code) {
@@ -116,6 +123,8 @@ object SearchRepository {
                     putCached(keyword, results)
                     return@withContext results
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: SearchException) {
                 if (e.message?.contains("HTTP 5") == true && attempt < 2) {
                     lastError = e
@@ -127,10 +136,47 @@ object SearchRepository {
             } catch (e: Exception) {
                 throw SearchException("搜索失败：${e.message ?: "未知错误"}", e)
             }
-            if (attempt < 2) delay(700L * (attempt + 1))
+            coroutineContext.ensureActive()
+            if (attempt < 2) delay(retryDelayMs(attempt))
         }
         throw lastError ?: SearchException("网络连接失败，请稍后重试")
     }
+
+    private suspend fun executeCancellable(request: Request): Response =
+        suspendCancellableCoroutine { continuation ->
+            val call: Call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(e)
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (continuation.isActive) {
+                        continuation.resume(response)
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+}
+
+/**
+ * 应用级搜索入口：配置来自 BuildConfig，网络客户端与图片/接口层复用 [Network.api]。
+ */
+object SearchRepository {
+    private val client = SearchClient(
+        baseUrl = Network.apiBaseUrl,
+        authCookie = BuildConfig.API_COOKIE,
+        client = Network.api
+    )
+
+    fun clearMemoryCache() = client.clearMemoryCache()
+
+    suspend fun search(query: String): List<MovieResult> = client.search(query)
 }
 
 /**

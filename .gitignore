@@ -13,6 +13,7 @@
 # 发布签名文件不进入公开仓库，避免被用于伪造更新包
 /keystore/
 /keystore.properties
+/moonvideo.properties
 /release/
 
 /.kotlin/

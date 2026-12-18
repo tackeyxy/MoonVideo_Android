@@ -2,6 +2,7 @@ package com.moontv.app.ui
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import com.moontv.app.data.GroupSnapshotStore
 import com.moontv.app.data.MovieGroup
 import com.moontv.app.data.PlaybackSession
 import com.moontv.app.data.WatchHistory
@@ -37,6 +38,13 @@ class DetailViewModel(
         _state.update { it.copy(variantIndex = index) }
     }
 
+    fun syncVariant(index: Int) {
+        if (index !in group.variants.indices) return
+        _state.update {
+            if (it.variantIndex == index) it else it.copy(variantIndex = index)
+        }
+    }
+
     fun toggleReverse() {
         _state.update { it.copy(reversed = !it.reversed) }
     }
@@ -46,6 +54,7 @@ class DetailViewModel(
     }
 
     fun play(context: Context, episodeIndex: Int, startPositionMs: Long = 0L) {
+        GroupSnapshotStore.put(context, group)
         val payload = group.toPlaybackPayload(
             variantIndex = _state.value.variantIndex,
             episodeIndex = episodeIndex,

@@ -24,6 +24,34 @@ val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")
     ?: System.getenv("MOONVIDEO_KEY_ALIAS")
 val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")
     ?: System.getenv("MOONVIDEO_KEY_PASSWORD")
+
+val appPropertiesFile = rootProject.file("moonvideo.properties")
+val appProperties = Properties().apply {
+    if (appPropertiesFile.exists()) {
+        appPropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun configValue(propertyName: String, envName: String, default: String = ""): String {
+    return appProperties.getProperty(propertyName)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: default
+}
+
+fun String.asBuildConfigString(): String =
+    "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+val apiBase = configValue(
+    "apiBase",
+    "MOONVIDEO_API_BASE",
+    "http://129.154.52.248:3000"
+)
+val apiCookie = configValue("apiCookie", "MOONVIDEO_API_COOKIE")
+val githubRepo = configValue(
+    "githubRepo",
+    "MOONVIDEO_GITHUB_REPO",
+    "tackeyxy/MoonVideo_Android"
+)
 val buildingRelease = gradle.startParameter.taskNames.any {
     it.contains("Release", ignoreCase = true)
 }
@@ -58,8 +86,9 @@ android {
 
         vectorDrawables.useSupportLibrary = true
 
-        buildConfigField("String", "API_BASE", "\"http://129.154.52.248:3000\"")
-        buildConfigField("String", "GITHUB_REPO", "\"tackeyxy/MoonVideo_Android\"")
+        buildConfigField("String", "API_BASE", apiBase.asBuildConfigString())
+        buildConfigField("String", "API_COOKIE", apiCookie.asBuildConfigString())
+        buildConfigField("String", "GITHUB_REPO", githubRepo.asBuildConfigString())
     }
 
     signingConfigs {
@@ -154,4 +183,5 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.6.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 }

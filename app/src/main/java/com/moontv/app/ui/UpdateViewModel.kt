@@ -7,6 +7,7 @@ import com.moontv.app.UpdateDownloadService
 import com.moontv.app.UpdateDownloadState
 import com.moontv.app.UpdateDownloadTracker
 import com.moontv.app.data.InstallResult
+import com.moontv.app.data.PendingUpdateStore
 import com.moontv.app.data.SettingsRepository
 import com.moontv.app.data.UpdateInfo
 import com.moontv.app.data.UpdateManager
@@ -46,6 +47,17 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     private var pendingInstallOnForeground = false
 
     init {
+        PendingUpdateStore.load(getApplication())?.let { pending ->
+            if (UpdateManager.isNewerThanCurrent(pending.info)) {
+                _state.value = UpdateState.Downloaded(
+                    info = pending.info,
+                    file = pending.file,
+                    message = "安装包已下载完成，点击“立即安装”继续。"
+                )
+            } else {
+                PendingUpdateStore.clear(getApplication())
+            }
+        }
         // 下载在前台服务中继续；这里只同步进度与结果，Activity 重建后仍能接上。
         viewModelScope.launch {
             UpdateDownloadTracker.state.collect { task ->
@@ -107,8 +119,8 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * 每次进入页面都会调用：update.json 每次都会重新读取；GitHub API 兜底由 UpdateManager
-     * 做 5 分钟节流，手动检查不受限，避免匿名 API 限流。
+     * 每次进入页面都会调用；UpdateManager 对 update.json 与 GitHub API 兜底均做
+     * 5 分钟自动节流，手动检查不受限。
      */
     fun checkOnPageEntered() {
         requestCheck(manual = false)
@@ -136,7 +148,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         if (manual) _state.value = UpdateState.Checking
         viewModelScope.launch {
             val result = try {
-                UpdateManager.checkForUpdate(forceApi = manual)
+                UpdateManager.checkForUpdate(force = manual)
             } finally {
                 checking = false
             }
@@ -179,6 +191,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         if (_state.value is UpdateState.Downloading) return
         if (UpdateDownloadTracker.state.value is UpdateDownloadState.Downloading) return
         pendingInstallOnForeground = false
+        PendingUpdateStore.clear(getApplication())
         _state.value = UpdateState.Downloading(info, 0f)
         UpdateDownloadService.start(getApplication(), info)
     }
@@ -189,6 +202,7 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         when (UpdateManager.installApk(getApplication(), downloaded.file)) {
             InstallResult.STARTED -> {
                 awaitingInstallPermission = false
+                PendingUpdateStore.clear(getApplication())
                 _state.value = downloaded.copy(message = "安装器已启动，请按系统提示完成安装。")
             }
             InstallResult.NEED_PERMISSION -> {
@@ -231,7 +245,10 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
     fun dismiss() {
         when (val current = _state.value) {
             is UpdateState.Available -> SettingsRepository.snoozeVersion(current.info.versionName)
-            is UpdateState.Downloaded -> SettingsRepository.snoozeVersion(current.info.versionName)
+            is UpdateState.Downloaded -> {
+                SettingsRepository.snoozeVersion(current.info.versionName)
+                PendingUpdateStore.clear(getApplication())
+            }
             else -> Unit
         }
         awaitingInstallPermission = false

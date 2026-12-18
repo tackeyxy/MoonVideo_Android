@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.moontv.app.ui
 
 import android.app.Application
@@ -5,9 +7,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
@@ -25,6 +30,7 @@ import com.moontv.app.data.AdaptiveLoadControl
 import com.moontv.app.data.MediaCache
 import com.moontv.app.data.Network
 import com.moontv.app.data.PlaybackPayload
+import com.moontv.app.data.PlaybackSession
 import com.moontv.app.data.PlaybackVariant
 import com.moontv.app.data.SettingsRepository
 import com.moontv.app.data.WatchHistory
@@ -36,7 +42,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.concurrent.TimeUnit
+import java.util.Locale
+
+enum class PlayerTrackKind { AUDIO, TEXT }
+
+data class PlayerTrackOption(
+    val kind: PlayerTrackKind,
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val selected: Boolean
+)
 
 data class PlayerUiState(
     val title: String = "",
@@ -45,6 +61,7 @@ data class PlayerUiState(
     val variantName: String = "",
     val episodeIndex: Int = 0,
     val episodeCount: Int = 1,
+    val isSeries: Boolean = false,
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playbackState: Int = Player.STATE_IDLE,
@@ -56,7 +73,13 @@ data class PlayerUiState(
     val bufferingHint: String? = null,
     val error: String? = null,
     val videoWidth: Int = 0,
-    val videoHeight: Int = 0
+    val videoHeight: Int = 0,
+    val volume: Float = 1f,
+    val audioTracks: List<PlayerTrackOption> = emptyList(),
+    val textTracks: List<PlayerTrackOption> = emptyList(),
+    val audioAuto: Boolean = true,
+    val subtitlesAuto: Boolean = true,
+    val subtitlesDisabled: Boolean = false
 )
 
 class PlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -74,7 +97,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         .setUserAgent(Network.USER_AGENT)
         .setDefaultRequestProperties(
             mapOf(
-                "Referer" to "http://129.154.52.248:3000/",
+                "Referer" to Network.apiReferer,
                 "Accept" to "*/*",
                 "Accept-Language" to "zh-CN,zh;q=0.9"
             )
@@ -121,7 +144,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     private var autoNextJob: Job? = null
     private var retryJob: Job? = null
     private var retrying = false
+    private var pendingRetryPosition: Long? = null
+    private var resumeRetryOnForeground = false
     private var endedHandled = false
+    private val failedVariantIndices = mutableSetOf<Int>()
 
     val variants: List<PlaybackVariant> get() = payload.variants
     val currentVariant: PlaybackVariant
@@ -129,8 +155,24 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     val currentEpisodes: List<String> get() = currentVariant.episodes
 
     init {
+        val savedRecord = WatchHistory.find(payload.groupKey)
+        if (
+            savedRecord != null &&
+            savedRecord.episodeIndex == currentEpisodeIndex &&
+            !savedRecord.completed &&
+            savedRecord.positionMs > 0L &&
+            savedRecord.matchesVariant(
+                currentVariant.id,
+                currentVariant.source,
+                currentVariantIndex
+            )
+        ) {
+            startPosition = savedRecord.positionMs
+        }
         loadControl.updatePolicy(SettingsRepository.smartBuffer.value, stressed = false)
+        val initialSpeed = SettingsRepository.playbackSpeed.value.coerceIn(0.5f, 3.0f)
         player = buildPlayer()
+        player.setPlaybackSpeed(initialSpeed)
         _uiState.value = PlayerUiState(
             title = payload.title,
             episodeLabel = episodeLabelFor(currentEpisodeIndex, currentVariant.episodes.size),
@@ -138,7 +180,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             variantName = currentVariant.sourceName.ifBlank { currentVariant.source },
             episodeIndex = currentEpisodeIndex,
             episodeCount = currentVariant.episodes.size,
-            speed = 1f,
+            isSeries = payload.isSeries || currentVariant.episodes.size > 1,
+            speed = initialSpeed,
             smartBuffer = SettingsRepository.smartBuffer.value
         )
     }
@@ -223,6 +266,10 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 videoWidth = videoSize.width,
                 videoHeight = videoSize.height
             )
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            updateAvailableTracks(tracks)
         }
     }
 
@@ -315,10 +362,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                 isBuffering = true,
                 bufferingHint = "连接不稳定，正在自动重试…"
             )
+            pendingRetryPosition = position
             retryJob?.cancel()
             retryJob = viewModelScope.launch {
                 delay(1_200)
                 retryJob = null
+                pendingRetryPosition = null
                 openEpisode(
                     currentEpisodeIndex,
                     position,
@@ -330,7 +379,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         retrying = false
+        val fallbackPosition = maxOf(
+            player.currentPosition.coerceAtLeast(0L),
+            _uiState.value.positionMs
+        )
+        pendingRetryPosition = null
+        resumeRetryOnForeground = false
         autoNextJob?.cancel()
+        if (tryAutoFallback(fallbackPosition)) return
         val httpStatus = generateSequence<Throwable>(error) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
             .firstOrNull()?.responseCode
@@ -394,7 +450,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         autoNextJob = null
         retryJob?.cancel()
         retryJob = null
-        if (resetRetry) retryCount = 0
+        if (resetRetry) {
+            retryCount = 0
+            pendingRetryPosition = null
+            resumeRetryOnForeground = false
+            failedVariantIndices.clear()
+        }
         if (currentVariant.episodes.isEmpty()) return
         if (saveCurrent) saveProgress(force = true)
         val safeIndex = index.coerceIn(0, currentVariant.episodes.lastIndex)
@@ -445,6 +506,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             bufferedMs = 0,
             durationMs = 0
         )
+        persistSessionState(startMs)
         saveProgressAt(startMs)
     }
 
@@ -488,7 +550,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun togglePlay() {
         autoNextJob?.cancel()
-        if (_uiState.value.error != null) {
+        if (_uiState.value.error != null || player.playerError != null) {
             retry()
             return
         }
@@ -503,7 +565,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun play() {
         autoNextJob?.cancel()
-        if (_uiState.value.error != null) {
+        if (_uiState.value.error != null || player.playerError != null) {
             retry()
             return
         }
@@ -536,9 +598,193 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     fun setSpeed(speed: Float) {
         val value = speed.coerceIn(0.5f, 3.0f)
         player.setPlaybackSpeed(value)
+        SettingsRepository.setPlaybackSpeed(value)
         _uiState.value = _uiState.value.copy(speed = value)
         // 不降低画质，仅按新倍速更新智能预缓冲策略。
         loadControl.updatePolicy(_uiState.value.smartBuffer, bufferStressed)
+    }
+
+    fun setVolume(volume: Float) {
+        val value = volume.coerceIn(0f, 1f)
+        player.volume = value
+        _uiState.value = _uiState.value.copy(volume = value)
+    }
+
+    fun adjustVolume(delta: Float): Float {
+        val value = (_uiState.value.volume + delta).coerceIn(0f, 1f)
+        setVolume(value)
+        return value
+    }
+
+    fun selectAudioTrack(groupIndex: Int, trackIndex: Int) {
+        val group = player.currentTracks.groups.getOrNull(groupIndex) ?: return
+        if (group.type != C.TRACK_TYPE_AUDIO) return
+        trackSelector.setParameters(
+            trackSelector.parameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                .build()
+        )
+        _uiState.value = _uiState.value.copy(
+            audioAuto = false,
+            audioTracks = _uiState.value.audioTracks.map {
+                it.copy(
+                    selected = it.kind == PlayerTrackKind.AUDIO &&
+                        it.groupIndex == groupIndex &&
+                        it.trackIndex == trackIndex
+                )
+            }
+        )
+    }
+
+    fun enableAutoAudio() {
+        trackSelector.setParameters(
+            trackSelector.parameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+                .build()
+        )
+        _uiState.value = _uiState.value.copy(audioAuto = true)
+    }
+
+    fun selectTextTrack(groupIndex: Int, trackIndex: Int) {
+        val group = player.currentTracks.groups.getOrNull(groupIndex) ?: return
+        if (group.type != C.TRACK_TYPE_TEXT) return
+        trackSelector.setParameters(
+            trackSelector.parameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
+                .build()
+        )
+        _uiState.value = _uiState.value.copy(
+            subtitlesAuto = false,
+            subtitlesDisabled = false,
+            textTracks = _uiState.value.textTracks.map {
+                it.copy(
+                    selected = it.kind == PlayerTrackKind.TEXT &&
+                        it.groupIndex == groupIndex &&
+                        it.trackIndex == trackIndex
+                )
+            }
+        )
+    }
+
+    fun enableAutoText() {
+        trackSelector.setParameters(
+            trackSelector.parameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .build()
+        )
+        _uiState.value = _uiState.value.copy(
+            subtitlesAuto = true,
+            subtitlesDisabled = false
+        )
+    }
+
+    fun disableText() {
+        trackSelector.setParameters(
+            trackSelector.parameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        )
+        _uiState.value = _uiState.value.copy(
+            subtitlesAuto = false,
+            subtitlesDisabled = true,
+            textTracks = _uiState.value.textTracks.map { it.copy(selected = false) }
+        )
+    }
+
+    private fun updateAvailableTracks(tracks: Tracks) {
+        val audio = mutableListOf<PlayerTrackOption>()
+        val text = mutableListOf<PlayerTrackOption>()
+        var audioOrdinal = 0
+        var textOrdinal = 0
+        tracks.groups.forEachIndexed { groupIndex, group ->
+            when (group.type) {
+                C.TRACK_TYPE_AUDIO -> {
+                    for (trackIndex in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIndex)) continue
+                        audioOrdinal++
+                        audio += PlayerTrackOption(
+                            kind = PlayerTrackKind.AUDIO,
+                            groupIndex = groupIndex,
+                            trackIndex = trackIndex,
+                            label = trackLabel(group.getTrackFormat(trackIndex), group.type, audioOrdinal),
+                            selected = group.isTrackSelected(trackIndex)
+                        )
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (trackIndex in 0 until group.length) {
+                        if (!group.isTrackSupported(trackIndex)) continue
+                        textOrdinal++
+                        text += PlayerTrackOption(
+                            kind = PlayerTrackKind.TEXT,
+                            groupIndex = groupIndex,
+                            trackIndex = trackIndex,
+                            label = trackLabel(group.getTrackFormat(trackIndex), group.type, textOrdinal),
+                            selected = group.isTrackSelected(trackIndex)
+                        )
+                    }
+                }
+            }
+        }
+        val parameters = trackSelector.parameters
+        val audioOverride = parameters.overrides.values.any { it.type == C.TRACK_TYPE_AUDIO }
+        val textOverride = parameters.overrides.values.any { it.type == C.TRACK_TYPE_TEXT }
+        val textDisabled = parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        _uiState.value = _uiState.value.copy(
+            audioTracks = audio,
+            textTracks = text,
+            audioAuto = !audioOverride,
+            subtitlesAuto = !textOverride && !textDisabled,
+            subtitlesDisabled = textDisabled
+        )
+    }
+
+    private fun trackLabel(format: Format, type: Int, ordinal: Int): String {
+        format.label?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        format.language?.trim()?.takeIf { it.isNotEmpty() }?.let { language ->
+            val display = Locale.forLanguageTag(language).displayLanguage
+            return display.takeIf { it.isNotBlank() && !it.equals(language, ignoreCase = true) }
+                ?: language
+        }
+        return if (type == C.TRACK_TYPE_AUDIO) "音轨 $ordinal" else "字幕 $ordinal"
+    }
+
+    private fun tryAutoFallback(position: Long): Boolean {
+        if (!SettingsRepository.autoFallback.value || variants.size <= 1) return false
+        failedVariantIndices += currentVariantIndex
+        val nextIndex = variants.indices.firstOrNull {
+            it !in failedVariantIndices && currentEpisodeIndex < variants[it].episodes.size
+        } ?: return false
+        currentVariantIndex = nextIndex
+        _uiState.value = _uiState.value.copy(
+            variantIndex = nextIndex,
+            variantName = currentVariant.sourceName.ifBlank { currentVariant.source },
+            episodeIndex = currentEpisodeIndex,
+            episodeCount = currentVariant.episodes.size,
+            episodeLabel = episodeLabelFor(currentEpisodeIndex, currentVariant.episodes.size)
+        )
+        retryCount = 0
+        pendingRetryPosition = null
+        openEpisode(
+            currentEpisodeIndex,
+            position,
+            saveCurrent = false,
+            resetRetry = false,
+            autoRetry = true
+        )
+        _uiState.value = _uiState.value.copy(
+            error = null,
+            isBuffering = true,
+            bufferingHint = "当前线路播放失败，正在切换线路…"
+        )
+        return true
     }
 
     fun setSmartBuffer(enabled: Boolean) {
@@ -553,6 +799,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     fun retry() {
         retryCount = 0
+        pendingRetryPosition = null
+        resumeRetryOnForeground = false
         openEpisode(currentEpisodeIndex, player.currentPosition.coerceAtLeast(0), saveCurrent = false)
     }
 
@@ -562,9 +810,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         val existing = WatchHistory.find(payload.groupKey)
         val preservedDuration = if (
             existing != null &&
-            existing.variantIndex == currentVariantIndex &&
             existing.episodeIndex == currentEpisodeIndex &&
-            existing.source == variant.source
+            existing.matchesVariant(variant.id, variant.source, currentVariantIndex)
         ) {
             existing.durationMs
         } else {
@@ -583,10 +830,12 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             source = variant.source,
             sourceName = variant.sourceName,
             variantIndex = currentVariantIndex,
+            variantId = variant.id,
             episodeIndex = currentEpisodeIndex,
             positionMs = safePosition,
             durationMs = duration,
             episodes = variant.episodes,
+            series = payload.isSeries,
             updatedAt = System.currentTimeMillis()
         )
         WatchHistory.upsert(record)
@@ -602,6 +851,13 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         if (!force && position < 1_000L && duration <= 0L) return
         val now = System.currentTimeMillis()
         if (!force &&
+            !player.isPlaying &&
+            currentEpisodeIndex == lastSavedEpisode &&
+            position == lastSavedPosition
+        ) {
+            return
+        }
+        if (!force &&
             currentEpisodeIndex == lastSavedEpisode &&
             now - lastSavedAt < 4_500L &&
             position - lastSavedPosition < 2_000L
@@ -612,13 +868,44 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun pauseForBackground() {
+        val retryPending = retrying || retryJob?.isActive == true
         autoNextJob?.cancel()
         retryJob?.cancel()
         retryJob = null
+        if (retryPending && pendingRetryPosition == null) {
+            pendingRetryPosition = player.currentPosition.coerceAtLeast(0L)
+        }
+        resumeRetryOnForeground = retryPending
         retrying = false
         player.pause()
         _uiState.value = _uiState.value.copy(isBuffering = false, bufferingHint = null)
         saveProgress(force = true)
+    }
+
+    /** 回到前台时，如果后台期间取消过一次等待中的自动重试，则无缝续上该次重试。 */
+    fun onHostStart() {
+        if (!resumeRetryOnForeground) return
+        resumeRetryOnForeground = false
+        val position = pendingRetryPosition ?: player.currentPosition.coerceAtLeast(0L)
+        pendingRetryPosition = null
+        openEpisode(
+            currentEpisodeIndex,
+            position,
+            saveCurrent = false,
+            resetRetry = false,
+            autoRetry = true
+        )
+    }
+
+    private fun persistSessionState(startMs: Long) {
+        PlaybackSession.update(
+            context,
+            payload.copy(
+                variantIndex = currentVariantIndex,
+                episodeIndex = currentEpisodeIndex,
+                startPositionMs = startMs.coerceAtLeast(0L)
+            )
+        )
     }
 
     fun isHls(url: String): Boolean {
@@ -626,7 +913,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun episodeLabelFor(index: Int, count: Int): String {
-        return if (count > 1) "第${index + 1}集" else "正片"
+        return if (payload.isSeries || count > 1) "第${index + 1}集" else "正片"
     }
 
     override fun onCleared() {

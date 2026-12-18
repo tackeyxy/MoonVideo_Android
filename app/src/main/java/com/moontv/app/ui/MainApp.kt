@@ -1,5 +1,7 @@
 package com.moontv.app.ui
 
+import android.content.Context
+import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -36,13 +38,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.moontv.app.data.GroupSnapshotStore
 import com.moontv.app.data.MovieGroup
 import com.moontv.app.ui.screens.DetailScreen
 import com.moontv.app.ui.screens.HomeScreen
@@ -80,7 +86,13 @@ object SearchIntents {
 }
 
 object DetailSession {
-    var current: MovieGroup? = null
+    fun save(context: Context, group: MovieGroup) {
+        GroupSnapshotStore.put(context, group)
+    }
+
+    fun load(context: Context, key: String): MovieGroup? {
+        return GroupSnapshotStore.find(context, key)
+    }
 }
 
 private data class TopLevelDestination(
@@ -96,8 +108,12 @@ private val topLevelDestinations = listOf(
 )
 
 @Composable
-fun MainApp(updateViewModel: UpdateViewModel) {
+fun MainApp(
+    updateViewModel: UpdateViewModel,
+    onDownloadUpdate: () -> Unit
+) {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in topLevelDestinations.map { it.route }
@@ -141,18 +157,27 @@ fun MainApp(updateViewModel: UpdateViewModel) {
             composable("search") {
                 SearchScreen(
                     onOpenDetail = { group ->
-                        DetailSession.current = group
-                        navController.navigate("detail")
+                        DetailSession.save(context, group)
+                        navController.navigate("detail/${Uri.encode(group.key)}")
                     }
                 )
             }
             composable("settings") {
-                SettingsScreen(updateViewModel = updateViewModel)
+                SettingsScreen(
+                    updateViewModel = updateViewModel,
+                    onDownloadUpdate = onDownloadUpdate
+                )
             }
-            composable("detail") {
-                val group = DetailSession.current
+            composable(
+                route = "detail/{groupKey}",
+                arguments = listOf(navArgument("groupKey") { type = NavType.StringType })
+            ) { entry ->
+                val groupKey = entry.arguments?.getString("groupKey")?.let(Uri::decode)
+                val group = groupKey?.let { DetailSession.load(context, it) }
                 if (group == null) {
-                    Box(Modifier.fillMaxSize())
+                    LaunchedEffect(groupKey) {
+                        navController.popBackStack()
+                    }
                 } else {
                     DetailScreen(
                         group = group,

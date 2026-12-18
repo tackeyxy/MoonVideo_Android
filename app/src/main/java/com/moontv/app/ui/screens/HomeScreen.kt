@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.moontv.app.BuildConfig
+import com.moontv.app.data.GroupSnapshotStore
 import com.moontv.app.data.PlaybackSession
 import com.moontv.app.data.WatchHistory
 import com.moontv.app.data.WatchRecord
@@ -130,7 +131,22 @@ fun HomeScreen(
                     ContinueWatchingCard(
                         record = record,
                         onClick = {
-                            PlaybackSession.start(context, record.toPlaybackPayload())
+                            val group = GroupSnapshotStore.find(context, record.groupKey)
+                            val payload = if (group != null) {
+                                val variantIndex = record.resolveVariantIndex(group)
+                                val variant = group.variants[variantIndex]
+                                group.toPlaybackPayload(
+                                    variantIndex = variantIndex,
+                                    episodeIndex = record.episodeIndex.coerceIn(
+                                        0,
+                                        (variant.episodes.size - 1).coerceAtLeast(0)
+                                    ),
+                                    startPositionMs = if (record.completed) 0L else record.positionMs
+                                )
+                            } else {
+                                record.toPlaybackPayload()
+                            }
+                            PlaybackSession.start(context, payload)
                         }
                     )
                 }

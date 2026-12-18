@@ -28,6 +28,7 @@ data class MovieResult(
     val doubanId: Long = 0L
 )
 
+@Serializable
 data class MovieGroup(
     val key: String,
     val title: String,
@@ -48,6 +49,11 @@ data class MovieGroup(
 }
 
 private val titleSeparators = Regex("[\\s\\p{P}\\p{S}]+")
+private val seriesTypePattern = Regex(
+    "电视剧|连续剧|剧集|短剧|微短剧|国产剧|港剧|台剧|日剧|韩剧|美剧|英剧|泰剧|海外剧|" +
+        "新加坡剧|印度剧|动漫|番剧|动画剧|综艺",
+    RegexOption.IGNORE_CASE
+)
 
 fun normalizeTitle(value: String): String {
     return value.replace(titleSeparators, "").lowercase(Locale.ROOT)
@@ -56,6 +62,13 @@ fun normalizeTitle(value: String): String {
 fun yearValueOf(year: String): Int {
     val digits = year.filter { it.isDigit() }
     return if (digits.length >= 4) digits.take(4).toIntOrNull() ?: 0 else 0
+}
+
+/** 单集剧集仍需按类型识别为剧集，避免与同名电影或其它多集线路拆组。 */
+fun MovieResult.isSeriesLike(): Boolean {
+    if (episodes.size > 1) return true
+    val typeText = "$typeName $category".trim()
+    return typeText.isNotEmpty() && seriesTypePattern.containsMatchIn(typeText)
 }
 
 /**
@@ -71,8 +84,9 @@ fun buildMovieGroups(results: List<MovieResult>, query: String): List<MovieGroup
     results.forEach { item ->
         if (item.title.isBlank() || item.episodes.isEmpty()) return@forEach
         val normalized = normalizeTitle(item.title)
-        val isSeries = item.episodes.size > 1
-        val key = "$normalized|${item.year.ifBlank { "unknown" }}|${if (isSeries) "tv" else "movie"}"
+        val isSeries = item.isSeriesLike()
+        val yearKey = yearValueOf(item.year).takeIf { it > 0 }?.toString() ?: "unknown"
+        val key = "$normalized|$yearKey|${if (isSeries) "tv" else "movie"}"
         buckets.getOrPut(key) { mutableListOf() }.add(item)
     }
 
@@ -85,7 +99,7 @@ fun buildMovieGroups(results: List<MovieResult>, query: String): List<MovieGroup
             )
         val best = variants.firstOrNull() ?: return@mapNotNull null
         val normalized = normalizeTitle(best.title)
-        val isSeries = best.episodes.size > 1
+        val isSeries = best.isSeriesLike()
         // 接口也会按演员/简介命中（例如搜“张若昀”时标题里没有关键词），
         // 因此标题未命中时再匹配简介与类型，避免把演员搜索全部误判为弱相关。
         val normalizedDescription = normalizeTitle(

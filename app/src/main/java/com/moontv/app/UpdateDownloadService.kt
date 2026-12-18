@@ -16,6 +16,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.moontv.app.data.PendingUpdateStore
 import com.moontv.app.data.UpdateInfo
 import com.moontv.app.data.UpdateManager
 import kotlinx.coroutines.CancellationException
@@ -142,6 +143,7 @@ class UpdateDownloadService : Service() {
                     UpdateDownloadTracker.publish(UpdateDownloadState.Downloading(info, clamped))
                     publishProgressNotification(info, clamped)
                 }
+                PendingUpdateStore.save(applicationContext, info, file)
                 UpdateDownloadTracker.publish(UpdateDownloadState.Completed(info, file))
                 notifyResult(
                     title = "MoonVideo v${info.versionName} 下载完成",

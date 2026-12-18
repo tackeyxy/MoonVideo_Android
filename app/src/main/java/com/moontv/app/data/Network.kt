@@ -1,6 +1,7 @@
 package com.moontv.app.data
 
 import okhttp3.OkHttpClient
+import com.moontv.app.BuildConfig
 import java.util.concurrent.TimeUnit
 
 object Network {
@@ -9,9 +10,13 @@ object Network {
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 " +
             "Mobile Safari/537.36"
 
+    val apiBaseUrl: String get() = BuildConfig.API_BASE.trim().trimEnd('/')
+    val apiReferer: String get() = "$apiBaseUrl/"
+
     val api: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(15, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build()
@@ -66,7 +71,7 @@ object Network {
             val request = chain.request()
             val host = request.url.host
             val referer = when {
-                host.contains("dytt") -> "http://129.154.52.248:3000/"
+                host.contains("dytt") -> apiReferer
                 else -> null
             }
             val next = if (referer != null) {

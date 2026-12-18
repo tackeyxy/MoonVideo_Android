@@ -244,7 +244,7 @@ private fun DownloadedContent(
 ) {
     UpdateIcon(Icons.Rounded.CheckCircle, MoonCyan)
     Spacer(Modifier.height(16.dp))
-    DialogTitle("v$version 已下载完成", "正在调起安装器，如未自动弹出请点击“立即安装”")
+    DialogTitle("v$version 已下载完成", "点击“立即安装”调起系统安装器")
     if (message != null) {
         Spacer(Modifier.height(12.dp))
         Text(

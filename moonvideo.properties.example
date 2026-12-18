@@ -1,0 +1,11 @@
+# 复制为 moonvideo.properties 后填入本机配置（该文件已加入 .gitignore）。
+# 也可以使用同名环境变量：MOONVIDEO_API_BASE / MOONVIDEO_API_COOKIE / MOONVIDEO_GITHUB_REPO。
+
+# 搜索接口地址；生产环境建议使用 HTTPS。
+apiBase=http://129.154.52.248:3000
+
+# 搜索接口的完整 Cookie 头。真实口令只保存在本地配置或发布环境变量中。
+apiCookie=auth={"role":"user","password":"change-me"}
+
+# GitHub 仓库（owner/repo），用于应用内更新检查。
+githubRepo=tackeyxy/MoonVideo_Android

@@ -33,7 +33,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FormatListNumbered
@@ -50,6 +50,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,10 +112,8 @@ fun DetailScreen(
     val context = LocalContext.current
     val records by WatchHistory.records.collectAsStateWithLifecycle()
     val watch = records.firstOrNull { it.groupKey == group.key }
-    val initialVariant = watch?.variantIndex
-        ?.coerceAtLeast(0)
-        ?.coerceAtMost(group.variants.lastIndex.coerceAtLeast(0))
-        ?: 0
+    val resolvedWatchVariant = watch?.resolveVariantIndex(group)
+    val initialVariant = resolvedWatchVariant ?: 0
     val viewModel: DetailViewModel = viewModel(
         key = "detail-${group.key}",
         factory = viewModelFactory {
@@ -129,9 +128,22 @@ fun DetailScreen(
         episodeDisplayIndices(episodes.size, state.reversed)
     }
     // 观看记录只保留一条：切换线路后不要用旧线路的进度去续播新线路。
-    val variantWatch = watch?.takeIf { it.variantIndex == state.variantIndex }
+    val variantWatch = watch?.takeIf { resolvedWatchVariant == state.variantIndex }
     val currentEpisode = variantWatch?.episodeIndex?.coerceIn(0, (episodes.size - 1).coerceAtLeast(0)) ?: 0
+    // 详情页内从头像卡片、选集格、选集面板进入时都遵守同一套续播规则。
+    val resumePositionFor: (Int) -> Long = { index ->
+        variantWatch
+            ?.takeIf { it.episodeIndex == index && !it.completed && it.positionMs > 0L }
+            ?.positionMs
+            ?: 0L
+    }
     var showEpisodeSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(watch?.updatedAt, resolvedWatchVariant) {
+        if (watch != null && resolvedWatchVariant != null) {
+            viewModel.syncVariant(resolvedWatchVariant)
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -147,7 +159,7 @@ fun DetailScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                DetailHero(group = group)
+                DetailHero(group = group, variant = variant)
             }
 
             item(span = { GridItemSpan(maxLineSpan) }) {
@@ -281,9 +293,9 @@ fun DetailScreen(
             if (episodes.size == 1) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     MoviePlayCard(
-                        label = "正片",
+                        label = if (group.isSeries) "第1集" else "正片",
                         watching = variantWatch != null && !variantWatch.completed,
-                        onClick = { viewModel.play(context, 0) }
+                        onClick = { viewModel.play(context, 0, resumePositionFor(0)) }
                     )
                 }
             } else {
@@ -291,7 +303,7 @@ fun DetailScreen(
                     EpisodeCell(
                         number = index + 1,
                         selected = index == currentEpisode && variantWatch != null,
-                        onClick = { viewModel.play(context, index) }
+                        onClick = { viewModel.play(context, index, resumePositionFor(index)) }
                     )
                 }
             }
@@ -324,7 +336,7 @@ fun DetailScreen(
                 .border(1.dp, GlassBorder, CircleShape)
         ) {
             Icon(
-                imageVector = Icons.Rounded.ArrowBack,
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "返回",
                 tint = TextPrimary,
                 modifier = Modifier.size(22.dp)
@@ -344,17 +356,9 @@ fun DetailScreen(
             episodeCount = episodes.size,
             episodeIndex = currentEpisode,
             watch = variantWatch,
+            isSeries = group.isSeries,
             onPlay = {
-                val start = if (
-                    variantWatch != null &&
-                    variantWatch.episodeIndex == currentEpisode &&
-                    !variantWatch.completed
-                ) {
-                    variantWatch.positionMs
-                } else {
-                    0L
-                }
-                viewModel.play(context, currentEpisode, start)
+                viewModel.play(context, currentEpisode, resumePositionFor(currentEpisode))
             },
             onPickEpisode = { showEpisodeSheet = true },
             modifier = Modifier
@@ -375,14 +379,14 @@ fun DetailScreen(
             onDismiss = { showEpisodeSheet = false },
             onSelect = { index ->
                 showEpisodeSheet = false
-                viewModel.play(context, index)
+                viewModel.play(context, index, resumePositionFor(index))
             }
         )
     }
 }
 
 @Composable
-private fun DetailHero(group: MovieGroup) {
+private fun DetailHero(group: MovieGroup, variant: MovieResult) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -448,7 +452,7 @@ private fun DetailHero(group: MovieGroup) {
                 )
                 Spacer(Modifier.height(7.dp))
                 Text(
-                    text = "${group.typeName} · ${group.variants.first().sourceName.ifBlank { group.variants.first().source }}",
+                    text = "${group.typeName} · ${variant.sourceName.ifBlank { variant.source }}",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary,
                     maxLines = 1,
@@ -624,6 +628,7 @@ private fun BottomPlayBar(
     episodeCount: Int,
     episodeIndex: Int,
     watch: WatchRecord?,
+    isSeries: Boolean,
     onPlay: () -> Unit,
     onPickEpisode: () -> Unit,
     modifier: Modifier = Modifier
@@ -646,10 +651,12 @@ private fun BottomPlayBar(
     ) {
         val resume = watch != null && !watch.completed && watch.positionMs > 0
         val text = when {
+            isSeries && resume -> "继续播放 第${episodeIndex + 1}集"
+            isSeries -> "播放 第${episodeIndex + 1}集"
             episodeCount == 1 && resume -> "继续播放 · ${formatDuration(watch!!.positionMs)}"
             episodeCount == 1 -> "播放正片"
-            resume -> "继续播放 第${episodeIndex + 1}集"
-            else -> "播放 第${episodeIndex + 1}集"
+            resume -> "继续播放"
+            else -> "播放"
         }
         MoonButton(
             text = text,

@@ -153,4 +153,47 @@ class GroupingTest {
         assertEquals(1, onlyMovies.displayedGroups.size)
         assertFalse(onlyMovies.displayedGroups.any { it.isSeries })
     }
+
+    @Test
+    fun `single episode result with series type is grouped with multi episode sources`() {
+        val raw = listOf(
+            movie("庆余年", year = "2019", episodes = 1, source = "s1", sourceName = "线路A")
+                .copy(typeName = "国产剧", category = "剧集"),
+            movie("庆余年", year = "2019", episodes = 46, source = "s2", sourceName = "线路B")
+                .copy(typeName = "国产剧", category = "剧集")
+        )
+        val groups = buildMovieGroups(raw, "庆余年")
+
+        assertEquals(1, groups.size)
+        val group = groups.single()
+        assertTrue(group.isSeries)
+        assertEquals(2, group.variants.size)
+    }
+
+    @Test
+    fun `movie type stays movie even when only one episode exists`() {
+        val raw = listOf(
+            movie("某部电影", year = "2024", episodes = 1)
+                .copy(typeName = "剧情片", category = "电影")
+        )
+        val group = buildMovieGroups(raw, "某部电影").single()
+
+        assertFalse(group.isSeries)
+        assertEquals("剧情片", group.typeName)
+    }
+
+    @Test
+    fun `year formatting variants are merged into one group`() {
+        val raw = listOf(
+            movie("庆余年", year = "2019", episodes = 46, source = "s1", sourceName = "线路A")
+                .copy(typeName = "国产剧"),
+            movie("庆余年", year = "2019年", episodes = 46, source = "s2", sourceName = "线路B")
+                .copy(typeName = "国产剧")
+        )
+        val groups = buildMovieGroups(raw, "庆余年")
+
+        assertEquals(1, groups.size)
+        assertEquals(2, groups.single().variants.size)
+        assertEquals(2019, groups.single().yearValue)
+    }
 }

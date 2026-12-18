@@ -38,8 +38,68 @@ if (-not $versionName -or $versionCode -le 0) {
     throw "无法从 app/build.gradle.kts 解析 versionName / versionCode"
 }
 $tag = "v$versionName"
-$repo = "tackeyxy/MoonVideo_Android"
+$notesRel = "docs/release-notes/$tag.md"
+$notesPath = Join-Path $root $notesRel
+
+function Get-AppProperty {
+    param([string]$Name, [string]$EnvName)
+    $propsFile = Join-Path $root "moonvideo.properties"
+    if (Test-Path $propsFile) {
+        $prefix = "^\s*$([regex]::Escape($Name))\s*=\s*"
+        $line = Get-Content -LiteralPath $propsFile |
+            Where-Object { $_ -match $prefix } | Select-Object -Last 1
+        if ($line) {
+            $value = ($line -replace $prefix, "").Trim()
+            if ($value) { return $value }
+        }
+    }
+    $envValue = [Environment]::GetEnvironmentVariable($EnvName)
+    if ($envValue) { return $envValue.Trim() }
+    return $null
+}
+
+$repo = Get-AppProperty -Name "githubRepo" -EnvName "MOONVIDEO_GITHUB_REPO"
+if (-not $repo) {
+    $repo = [regex]::Match(
+        $gradleFile,
+        'configValue\(\s*"githubRepo"[\s\S]*?"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)"\s*\)'
+    ).Groups[1].Value
+}
+if (-not $repo -or $repo -notmatch "^[^/]+/[^/]+$") {
+    throw "无法确定 GitHub 仓库，请配置 moonvideo.properties 的 githubRepo 或 MOONVIDEO_GITHUB_REPO"
+}
 $repoUrl = "https://github.com/$repo"
+
+function Resolve-AndroidSdk {
+    $candidates = @()
+    if ($env:ANDROID_HOME) { $candidates += $env:ANDROID_HOME }
+    if ($env:ANDROID_SDK_ROOT) { $candidates += $env:ANDROID_SDK_ROOT }
+    $localPropsFile = Join-Path $root "local.properties"
+    if (Test-Path $localPropsFile) {
+        $line = Get-Content -LiteralPath $localPropsFile |
+            Where-Object { $_ -match '^\s*sdk\.dir\s*=' } | Select-Object -Last 1
+        if ($line) {
+            $sdkPath = ($line -replace '^\s*sdk\.dir\s*=\s*', '').Trim()
+            $sdkPath = $sdkPath -replace '\\\\', '\' -replace '\\:', ':'
+            $candidates += $sdkPath
+        }
+    }
+    $candidates += "C:\Android\Sdk"
+    foreach ($candidate in $candidates) {
+        if ($candidate -and (Test-Path (Join-Path $candidate "build-tools"))) {
+            return $candidate
+        }
+    }
+    throw "未找到 Android SDK（可通过 ANDROID_HOME / local.properties 配置）"
+}
+
+function Get-DirtyFiles {
+    $files = @()
+    $files += @(& git diff --name-only)
+    $files += @(& git diff --cached --name-only)
+    $files += @(& git ls-files --others --exclude-standard)
+    return @($files | Where-Object { $_ } | Select-Object -Unique)
+}
 
 function Push-WithRetry {
     param([string]$Ref, [int]$Attempts = 4)
@@ -53,8 +113,18 @@ function Push-WithRetry {
 }
 
 Write-Host "== MoonVideo release $tag (versionCode=$versionCode) ==" -ForegroundColor Cyan
-if ((git status --porcelain) -and $SkipPush) {
-    Write-Host "工作区存在未提交改动，-SkipPush 时不会提交。" -ForegroundColor Yellow
+if (-not $SkipPush) {
+    $allowedDirty = @("app/build.gradle.kts", "update.json", $notesRel)
+    $unexpectedDirty = @(
+        Get-DirtyFiles | Where-Object {
+            ($_ -replace '\\', '/') -notin $allowedDirty
+        }
+    )
+    if ($unexpectedDirty.Count -gt 0) {
+        throw "发布前请先提交非版本文件，脚本只允许自动提交 app/build.gradle.kts、update.json 和 $notesRel：`n$($unexpectedDirty -join "`n")"
+    }
+} elseif (Get-DirtyFiles) {
+    Write-Host "工作区存在未提交改动，-SkipPush 时不会检查或提交。" -ForegroundColor Yellow
 }
 
 # ---------- 1. 构建 ----------
@@ -67,7 +137,8 @@ $apkSource = "app\build\outputs\apk\release\app-release.apk"
 if (-not (Test-Path $apkSource)) { throw "未找到构建产物 $apkSource" }
 
 # ---------- 2. 校验 APK ----------
-$buildTools = Get-ChildItem "C:\Android\Sdk\build-tools" -Directory -ErrorAction SilentlyContinue |
+$androidSdk = Resolve-AndroidSdk
+$buildTools = Get-ChildItem (Join-Path $androidSdk "build-tools") -Directory -ErrorAction SilentlyContinue |
     Sort-Object Name -Descending | Select-Object -First 1
 if (-not $buildTools) { throw "未找到 Android build-tools" }
 $apksigner = Join-Path $buildTools.FullName "apksigner.bat"
@@ -96,7 +167,6 @@ $sha256 = (Get-FileHash $versionedApk -Algorithm SHA256).Hash.ToLowerInvariant()
 Write-Host "APK: $size bytes, sha256=$sha256" -ForegroundColor Green
 
 # ---------- 4. update.json ----------
-$notesPath = Join-Path $root "docs/release-notes/$tag.md"
 if (Test-Path $notesPath) {
     $notes = (Get-Content $notesPath -Raw).Trim()
 } else {
@@ -121,12 +191,19 @@ Write-Host "已写入 update.json" -ForegroundColor Green
 
 # ---------- 5. 提交并推送 ----------
 if (-not $SkipPush) {
-    $dirty = git status --porcelain
-    if ($dirty) {
-        git add -A
+    $filesToStage = @("app/build.gradle.kts", "update.json")
+    if (Test-Path $notesPath) { $filesToStage += $notesRel }
+    foreach ($file in $filesToStage) {
+        git add -- $file
         if ($LASTEXITCODE -ne 0) { throw "git add 失败" }
+    }
+    & git diff --cached --quiet
+    $hasStagedChanges = ($LASTEXITCODE -ne 0)
+    if ($hasStagedChanges) {
         git commit -m "release: MoonVideo $tag"
         if ($LASTEXITCODE -ne 0) { throw "git commit 失败" }
+    } else {
+        Write-Host "没有需要提交的版本文件改动。" -ForegroundColor DarkGray
     }
     Push-WithRetry -Ref "main"
     $existingTag = git tag --list $tag

@@ -1,3 +1,5 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
 package com.moontv.app.ui
 
 import android.app.Activity
@@ -5,6 +7,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -14,6 +17,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -37,10 +42,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
@@ -49,6 +56,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
@@ -61,6 +69,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -71,6 +80,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +94,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -112,15 +124,20 @@ import com.moontv.app.ui.theme.TextSecondary
 import com.moontv.app.ui.theme.TextTertiary
 import com.moontv.app.util.episodeDisplayIndices
 import com.moontv.app.util.formatDuration
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(
     viewModel: PlayerViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    inPip: Boolean = false,
+    onEnterPip: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -129,10 +146,28 @@ fun PlayerScreen(
     var controlsVisible by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     var showEpisodes by remember { mutableStateOf(false) }
+    var resizeMode by remember {
+        mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT)
+    }
     var seekPreview by remember { mutableStateOf<Long?>(null) }
     var seekFeedback by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-
+    var gestureFeedback by remember { mutableStateOf<String?>(null) }
+    val systemBrightness = remember(context) {
+        runCatching {
+            android.provider.Settings.System.getInt(
+                context.contentResolver,
+                android.provider.Settings.System.SCREEN_BRIGHTNESS
+            )
+        }.getOrDefault(128).coerceIn(0, 255) / 255f
+    }.coerceAtLeast(0.02f)
+    val brightnessState = remember { mutableFloatStateOf(-1f) }
+    val effectiveBrightness =
+        if (brightnessState.floatValue >= 0f) brightnessState.floatValue else systemBrightness
+    val updateBrightness: (Float) -> Unit = { raw ->
+        val value = raw.coerceIn(0.02f, 1f)
+        brightnessState.floatValue = value
+        applyWindowBrightness(context, value)
+    }
     DisposableEffect(state.isPlaying) {
         val activity = context.findActivity()
         if (state.isPlaying) {
@@ -154,14 +189,26 @@ fun PlayerScreen(
     LaunchedEffect(state.error) {
         if (state.error != null) controlsVisible = true
     }
+    LaunchedEffect(inPip) {
+        if (inPip) {
+            showSettings = false
+            showEpisodes = false
+        }
+    }
     LaunchedEffect(seekFeedback) {
         if (seekFeedback != null) {
             delay(760)
             seekFeedback = null
         }
     }
+    LaunchedEffect(gestureFeedback) {
+        if (gestureFeedback != null) {
+            delay(760)
+            gestureFeedback = null
+        }
+    }
 
-    BackHandler {
+    BackHandler(enabled = !inPip) {
         when {
             showSettings -> showSettings = false
             showEpisodes -> showEpisodes = false
@@ -181,148 +228,203 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     useController = false
-                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    resizeMode = resizeMode
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     player = viewModel.exoPlayer
                 }
             },
-            update = { view -> view.player = viewModel.exoPlayer },
+            update = { view ->
+                view.player = viewModel.exoPlayer
+                view.resizeMode = resizeMode
+            },
             modifier = Modifier.fillMaxSize()
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { controlsVisible = !controlsVisible },
-                        onDoubleTap = { offset ->
-                            val forward = offset.x > size.width / 2f
-                            viewModel.seekBy(if (forward) 10_000L else -10_000L)
-                            seekFeedback = if (forward) "+10 秒" else "-10 秒"
-                            controlsVisible = true
-                        }
-                    )
-                }
-        )
-
-        AnimatedVisibility(
-            visible = state.isBuffering && state.error == null && !controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator(
-                        color = MoonCyan,
-                        strokeWidth = 2.5.dp,
-                        modifier = Modifier.size(42.dp)
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        text = state.bufferingHint ?: "正在缓冲…",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = TextSecondary
-                    )
-                }
-            }
-        }
-
-        if (seekFeedback != null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = seekFeedback!!,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color.Black.copy(alpha = 0.58f))
-                        .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut()
-        ) {
-            Column(
+        if (!inPip) {
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .safeDrawingPadding()
+                    .pointerInput(Unit) {
+                        detectPlayerGestures(
+                            onSingleTap = { controlsVisible = !controlsVisible },
+                            onDoubleTap = { forward ->
+                                viewModel.seekBy(if (forward) 10_000L else -10_000L)
+                                seekFeedback = if (forward) "+10 秒" else "-10 秒"
+                                controlsVisible = true
+                            },
+                            onVerticalDrag = { side, delta ->
+                                if (side < 0) {
+                                    val base = if (brightnessState.floatValue >= 0f) {
+                                        brightnessState.floatValue
+                                    } else {
+                                        systemBrightness
+                                    }
+                                    val next = (base + delta * 1.15f).coerceIn(0.02f, 1f)
+                                    updateBrightness(next)
+                                    gestureFeedback = "亮度 ${(next * 100).roundToInt()}%"
+                                } else {
+                                    val next = viewModel.adjustVolume(delta * 1.15f)
+                                    gestureFeedback = "音量 ${(next * 100).roundToInt()}%"
+                                }
+                            }
+                        )
+                    }
+            )
+
+            AnimatedVisibility(
+                visible = state.isBuffering && state.error == null && !controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut()
             ) {
-                PlayerTopBar(
-                    state = state,
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator(
+                            color = MoonCyan,
+                            strokeWidth = 2.5.dp,
+                            modifier = Modifier.size(42.dp)
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = state.bufferingHint ?: "正在缓冲…",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = TextSecondary
+                        )
+                    }
+                }
+            }
+
+            if (seekFeedback != null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = seekFeedback!!,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.Black.copy(alpha = 0.58f))
+                            .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                            .padding(horizontal = 24.dp, vertical = 16.dp)
+                    )
+                }
+            }
+
+            if (gestureFeedback != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(top = 74.dp),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Text(
+                        text = gestureFeedback!!,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextPrimary,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f))
+                            .border(1.dp, GlassBorder, CircleShape)
+                            .padding(horizontal = 18.dp, vertical = 10.dp)
+                    )
+                }
+            }
+
+            AnimatedVisibility(
+                visible = controlsVisible,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                ) {
+                    PlayerTopBar(
+                        state = state,
+                        onBack = {
+                            viewModel.pause()
+                            onBack()
+                        },
+                        onSettings = { showSettings = true },
+                        onSpeed = { showSettings = true },
+                        onEnterPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            onEnterPip
+                        } else {
+                            null
+                        }
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CenterControls(
+                            isPlaying = state.isPlaying,
+                            isBuffering = state.isBuffering,
+                            isEnded = state.playbackState == Player.STATE_ENDED,
+                            bufferingHint = state.bufferingHint,
+                            onReplay = { viewModel.seekBy(-10_000L) },
+                            onToggle = viewModel::togglePlay,
+                            onForward = { viewModel.seekBy(10_000L) }
+                        )
+                    }
+                    PlayerBottomBar(
+                        state = state,
+                        seekPreview = seekPreview,
+                        onSeek = {
+                            viewModel.seekTo(it)
+                            seekPreview = null
+                        },
+                        onScrub = { seekPreview = it },
+                        onEpisodes = { showEpisodes = true },
+                        onNext = viewModel::nextEpisode,
+                        onFullscreen = {
+                            val activity = context.findActivity() ?: return@PlayerBottomBar
+                            activity.requestedOrientation = if (isLandscape) {
+                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                            } else {
+                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                            }
+                        },
+                        isLandscape = isLandscape
+                    )
+                }
+            }
+
+            if (state.error != null) {
+                PlayerErrorOverlay(
+                    message = state.error.orEmpty(),
+                    hasMultipleVariants = viewModel.variants.size > 1,
+                    onRetry = viewModel::retry,
+                    onSwitchLine = { showEpisodes = true },
                     onBack = {
                         viewModel.pause()
                         onBack()
-                    },
-                    onSettings = { showSettings = true },
-                    onSpeed = { showSettings = true }
-                )
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CenterControls(
-                        isPlaying = state.isPlaying,
-                        isBuffering = state.isBuffering,
-                        isEnded = state.playbackState == Player.STATE_ENDED,
-                        bufferingHint = state.bufferingHint,
-                        onReplay = { viewModel.seekBy(-10_000L) },
-                        onToggle = viewModel::togglePlay,
-                        onForward = { viewModel.seekBy(10_000L) }
-                    )
-                }
-                PlayerBottomBar(
-                    state = state,
-                    seekPreview = seekPreview,
-                    onSeek = {
-                        viewModel.seekTo(it)
-                        seekPreview = null
-                    },
-                    onScrub = { seekPreview = it },
-                    onEpisodes = { showEpisodes = true },
-                    onNext = viewModel::nextEpisode,
-                    onFullscreen = {
-                        val activity = context.findActivity() ?: return@PlayerBottomBar
-                        activity.requestedOrientation = if (isLandscape) {
-                            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                        } else {
-                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                        }
-                    },
-                    isLandscape = isLandscape
+                    }
                 )
             }
         }
-
-        if (state.error != null) {
-            PlayerErrorOverlay(
-                message = state.error.orEmpty(),
-                hasMultipleVariants = viewModel.variants.size > 1,
-                onRetry = viewModel::retry,
-                onSwitchLine = { showEpisodes = true },
-                onBack = {
-                    viewModel.pause()
-                    onBack()
-                }
-            )
-        }
     }
 
-    if (showSettings) {
+    if (!inPip && showSettings) {
         PlayerSettingsSheet(
             state = state,
             variants = viewModel.variants,
+            brightness = effectiveBrightness,
+            resizeMode = resizeMode,
             onDismiss = { showSettings = false },
             onSpeed = viewModel::setSpeed,
             onSmartBuffer = viewModel::setSmartBuffer,
+            onBrightnessChange = updateBrightness,
+            onVolumeChange = viewModel::setVolume,
+            onResizeModeChange = { resizeMode = it },
+            onAutoAudio = viewModel::enableAutoAudio,
+            onSelectAudio = viewModel::selectAudioTrack,
+            onAutoText = viewModel::enableAutoText,
+            onSelectText = viewModel::selectTextTrack,
+            onDisableText = viewModel::disableText,
             onSwitchVariant = {
                 viewModel.switchVariant(it)
                 showSettings = false
@@ -334,7 +436,7 @@ fun PlayerScreen(
         )
     }
 
-    if (showEpisodes) {
+    if (!inPip && showEpisodes) {
         PlayerEpisodeSheet(
             state = state,
             variants = viewModel.variants,
@@ -354,7 +456,8 @@ private fun PlayerTopBar(
     state: PlayerUiState,
     onBack: () -> Unit,
     onSettings: () -> Unit,
-    onSpeed: () -> Unit
+    onSpeed: () -> Unit,
+    onEnterPip: (() -> Unit)? = null
 ) {
     Row(
         modifier = Modifier
@@ -375,7 +478,7 @@ private fun PlayerTopBar(
                 .background(Color.White.copy(alpha = 0.09f))
         ) {
             Icon(
-                Icons.Rounded.ArrowBack,
+                Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "返回",
                 tint = TextPrimary,
                 modifier = Modifier.size(22.dp)
@@ -391,7 +494,7 @@ private fun PlayerTopBar(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = if (state.episodeCount > 1) {
+                text = if (state.isSeries || state.episodeCount > 1) {
                     "${state.episodeLabel} · ${state.variantName}"
                 } else {
                     state.variantName
@@ -415,6 +518,23 @@ private fun PlayerTopBar(
             )
         }
         Spacer(Modifier.width(7.dp))
+        if (onEnterPip != null) {
+            IconButton(
+                onClick = onEnterPip,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.09f))
+            ) {
+                Icon(
+                    Icons.Rounded.PictureInPictureAlt,
+                    contentDescription = "画中画",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+            Spacer(Modifier.width(7.dp))
+        }
         IconButton(
             onClick = onSettings,
             modifier = Modifier
@@ -575,7 +695,11 @@ private fun PlayerBottomBar(
             )
             Spacer(Modifier.weight(1f))
             Text(
-                text = if (state.episodeCount > 1) "选集 · 第${state.episodeIndex + 1}集" else "选集",
+                text = if (state.isSeries || state.episodeCount > 1) {
+                    "选集 · 第${state.episodeIndex + 1}集"
+                } else {
+                    "选集"
+                },
                 style = MaterialTheme.typography.labelMedium,
                 color = TextPrimary,
                 modifier = Modifier
@@ -709,14 +833,29 @@ private fun PlayerSeekBar(
 private fun PlayerSettingsSheet(
     state: PlayerUiState,
     variants: List<PlaybackVariant>,
+    brightness: Float,
+    resizeMode: Int,
     onDismiss: () -> Unit,
     onSpeed: (Float) -> Unit,
     onSmartBuffer: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    onVolumeChange: (Float) -> Unit,
+    onResizeModeChange: (Int) -> Unit,
+    onAutoAudio: () -> Unit,
+    onSelectAudio: (Int, Int) -> Unit,
+    onAutoText: () -> Unit,
+    onSelectText: (Int, Int) -> Unit,
+    onDisableText: () -> Unit,
     onSwitchVariant: (Int) -> Unit,
     onRetry: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
+    val resizeModes = listOf(
+        AspectRatioFrameLayout.RESIZE_MODE_FIT to "适应",
+        AspectRatioFrameLayout.RESIZE_MODE_FILL to "拉伸铺满",
+        AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "裁剪铺满"
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -743,6 +882,7 @@ private fun PlayerSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp)
                 .navigationBarsPadding()
@@ -808,6 +948,121 @@ private fun PlayerSettingsSheet(
                         uncheckedTrackColor = Color.White.copy(alpha = 0.08f)
                     )
                 )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("画面比例", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Spacer(Modifier.height(9.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                resizeModes.forEach { (mode, label) ->
+                    MoonChip(
+                        text = label,
+                        selected = resizeMode == mode,
+                        onClick = { onResizeModeChange(mode) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text("亮度与音量", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "亮度",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier.width(42.dp)
+                )
+                Slider(
+                    value = brightness,
+                    onValueChange = onBrightnessChange,
+                    valueRange = 0.02f..1f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${(brightness * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiary,
+                    modifier = Modifier.width(42.dp)
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "音量",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = TextSecondary,
+                    modifier = Modifier.width(42.dp)
+                )
+                Slider(
+                    value = state.volume,
+                    onValueChange = onVolumeChange,
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "${(state.volume * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = TextTertiary,
+                    modifier = Modifier.width(42.dp)
+                )
+            }
+            if (state.audioTracks.size > 1) {
+                Spacer(Modifier.height(16.dp))
+                Text("音轨", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Spacer(Modifier.height(9.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MoonChip(
+                        text = "自动",
+                        selected = state.audioAuto,
+                        onClick = onAutoAudio
+                    )
+                    state.audioTracks.forEach { track ->
+                        MoonChip(
+                            text = track.label,
+                            selected = !state.audioAuto && track.selected,
+                            onClick = { onSelectAudio(track.groupIndex, track.trackIndex) }
+                        )
+                    }
+                }
+            }
+            if (state.textTracks.isNotEmpty()) {
+                Spacer(Modifier.height(16.dp))
+                Text("字幕", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                Spacer(Modifier.height(9.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MoonChip(
+                        text = "自动",
+                        selected = state.subtitlesAuto,
+                        onClick = onAutoText
+                    )
+                    MoonChip(
+                        text = "关闭",
+                        selected = state.subtitlesDisabled,
+                        onClick = onDisableText
+                    )
+                    state.textTracks.forEach { track ->
+                        MoonChip(
+                            text = track.label,
+                            selected = !state.subtitlesAuto &&
+                                !state.subtitlesDisabled &&
+                                track.selected,
+                            onClick = { onSelectText(track.groupIndex, track.trackIndex) }
+                        )
+                    }
+                }
             }
             if (variants.size > 1) {
                 Spacer(Modifier.height(20.dp))
@@ -1084,7 +1339,7 @@ private fun PlayerErrorOverlay(
                     if (hasMultipleVariants) {
                         MoonChip(text = "切换线路", icon = Icons.Rounded.SwapVert, onClick = onSwitchLine)
                     }
-                    MoonChip(text = "返回", icon = Icons.Rounded.ArrowBack, onClick = onBack)
+                    MoonChip(text = "返回", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
                 }
             }
         }
@@ -1094,6 +1349,105 @@ private fun PlayerErrorOverlay(
 private fun formatSpeed(speed: Float): String {
     return if (speed == speed.toInt().toFloat()) speed.toInt().toString()
     else speed.toString().trimEnd('0').trimEnd('.')
+}
+
+/**
+ * 单指手势：单击显隐控件、双击左右区域 ±10 秒，
+ * 左半屏上下滑调节亮度、右半屏上下滑调节音量。
+ */
+private suspend fun PointerInputScope.detectPlayerGestures(
+    onSingleTap: () -> Unit,
+    onDoubleTap: (forward: Boolean) -> Unit,
+    onVerticalDrag: (side: Int, deltaFraction: Float) -> Unit
+) {
+    coroutineScope {
+        var lastTapAt = 0L
+        var lastTapPosition = Offset.Zero
+        var pendingTap: Job? = null
+        val gestureScope = this
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val downPosition = down.position
+            val side = if (downPosition.x < size.width / 2f) -1 else 1
+            var verticalDrag = false
+            var horizontalMoved = false
+            var lastY = downPosition.y
+            var upChange: PointerInputChange? = null
+
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id }
+                if (change == null) {
+                    upChange = null
+                    break
+                }
+                val totalDx = change.position.x - downPosition.x
+                val totalDy = change.position.y - downPosition.y
+                if (!verticalDrag) {
+                    if (abs(totalDy) > viewConfiguration.touchSlop &&
+                        abs(totalDy) >= abs(totalDx)
+                    ) {
+                        verticalDrag = true
+                        pendingTap?.cancel()
+                        lastTapAt = 0L
+                        lastY = change.position.y
+                        change.consume()
+                        onVerticalDrag(side, -totalDy / size.height)
+                    } else if (abs(totalDx) > viewConfiguration.touchSlop &&
+                        abs(totalDx) > abs(totalDy)
+                    ) {
+                        horizontalMoved = true
+                    }
+                } else if (change.pressed) {
+                    val deltaY = change.position.y - lastY
+                    lastY = change.position.y
+                    if (deltaY != 0f) {
+                        change.consume()
+                        onVerticalDrag(side, -deltaY / size.height)
+                    }
+                }
+                if (!change.pressed) {
+                    upChange = change
+                    break
+                }
+            }
+
+            val up = upChange ?: return@awaitEachGesture
+            if (verticalDrag || horizontalMoved) {
+                up.consume()
+                return@awaitEachGesture
+            }
+            up.consume()
+            val now = up.uptimeMillis
+            val isDoubleTap =
+                now - lastTapAt <= viewConfiguration.doubleTapTimeoutMillis &&
+                    (up.position - lastTapPosition).getDistance() <=
+                    viewConfiguration.touchSlop * 3f
+            if (isDoubleTap) {
+                lastTapAt = 0L
+                pendingTap?.cancel()
+                onDoubleTap(up.position.x > size.width / 2f)
+            } else {
+                lastTapAt = now
+                lastTapPosition = up.position
+                pendingTap?.cancel()
+                pendingTap = gestureScope.launch {
+                    delay(viewConfiguration.doubleTapTimeoutMillis.toLong())
+                    if (lastTapAt == now) {
+                        lastTapAt = 0L
+                        onSingleTap()
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun applyWindowBrightness(context: Context, value: Float) {
+    val activity = context.findActivity() ?: return
+    val attributes = activity.window.attributes
+    attributes.screenBrightness = value.coerceIn(0.02f, 1f)
+    activity.window.attributes = attributes
 }
 
 private fun Context.findActivity(): Activity? {
