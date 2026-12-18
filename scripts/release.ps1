@@ -130,8 +130,22 @@ if (-not $SkipPush) {
 # ---------- 1. 构建 ----------
 if (-not $SkipBuild) {
     Write-Host "-- 构建签名 Release..." -ForegroundColor Cyan
-    & .\gradlew.bat :app:assembleRelease --console=plain
-    if ($LASTEXITCODE -ne 0) { throw "Gradle assembleRelease 失败" }
+    $gradleLog = Join-Path $env:TEMP "moonvideo-release-gradle-$PID.log"
+    & .\gradlew.bat :app:assembleRelease --console=plain 2>&1 |
+        Tee-Object -FilePath $gradleLog |
+        ForEach-Object { Write-Host $_ }
+    $gradleExit = $LASTEXITCODE
+    $gradleText = if (Test-Path $gradleLog) {
+        Get-Content -LiteralPath $gradleLog -Raw
+    } else {
+        ""
+    }
+    Remove-Item -LiteralPath $gradleLog -Force -ErrorAction SilentlyContinue
+    # 部分 Windows/PowerShell 环境下 .bat 即使 BUILD SUCCESSFUL 也可能返回非 0，
+    # 因此以 Gradle 最终构建结果文本为准，同时仍会校验 APK 版本与签名。
+    if ($gradleText -match "BUILD FAILED" -or $gradleText -notmatch "BUILD SUCCESSFUL") {
+        throw "Gradle assembleRelease 失败（exit=$gradleExit）"
+    }
 }
 $apkSource = "app\build\outputs\apk\release\app-release.apk"
 if (-not (Test-Path $apkSource)) { throw "未找到构建产物 $apkSource" }
