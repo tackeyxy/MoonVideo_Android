@@ -1,8 +1,8 @@
 {
-  "versionName": "1.0.4",
-  "versionCode": 5,
-  "notes": "1. 更新下载默认使用前缀代理 https://v4.gh-proxy.org/，加速国内网络下载。\n2. 新增前台下载服务：应用退到后台或切换页面时更新下载不会中断，通知栏实时显示进度，完成后点击通知即可继续安装。",
-  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.4/MoonVideo-v1.0.4.apk",
-  "size": 3466744,
-  "sha256": "3e536cf3412aa940d54a559ccf411d9638aa0c99f0d8dc46229ecfaaf32f1d4e"
+  "versionName": "1.0.5",
+  "versionCode": 6,
+  "notes": "1. 重构接口与更新配置：接口地址、访问口令与仓库信息改为本地配置或环境变量注入，移除仓库内明文请求样例；新增更新包签名证书校验。\n2. 提升稳定性与恢复能力：详情页、播放会话与待安装更新支持进程重建恢复；观看记录改为原子文件存储并兼容旧数据；修复播放器自动重试期间切后台可能卡住的问题。\n3. 统一续播体验：按稳定线路 ID 识别上次片源，首页“继续观看”保留完整线路切换；修复电影卡续播与详情选集进度不一致的问题。\n4. 播放器体验升级：倍速记忆、音轨/字幕选择、画面比例切换、亮度与音量手势及滑杆、画中画，以及当前线路失败后的自动换源。\n5. 搜索与更新优化：搜索支持协程取消、单集剧集识别与年份归一化；Android 13+ 下载前申请通知权限；更新检查增加 5 分钟节流。\n6. 工程化改进：发布脚本仅提交版本相关文件并自动定位 Android SDK；新增搜索、序列化与续播单元测试及架构开发文档。",
+  "downloadUrl": "https://github.com/tackeyxy/MoonVideo_Android/releases/download/v1.0.5/MoonVideo-v1.0.5.apk",
+  "size": 3515940,
+  "sha256": "15eb2ae67799826e93c661bc4fa455c6cb9753af1021923e6919a4339a01be1a"
 }
