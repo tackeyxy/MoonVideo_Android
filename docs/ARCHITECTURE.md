@@ -27,7 +27,7 @@ DetailScreen / DetailViewModel
 ## 2. 页面与导航
 
 - `MainActivity`：启动页、Edge-to-Edge、`MainApp` 导航、全局更新弹窗、更新通知权限申请、前后台更新检查。
-- `MainApp`：`home` / `search` / `settings` / `detail/{groupKey}` 四个路由。详情页只通过路由传 `groupKey`，内容从 `GroupSnapshotStore` 恢复，避免进程重建后空白。
+- `MainApp`：`home` / `search` / `settings` / `detail/{groupKey}` 四个路由，浅色影院主题下使用标准底部导航承载一级页面；详情页只通过路由传 `groupKey`，内容从 `GroupSnapshotStore` 恢复，避免进程重建后空白。
 - `PlayerActivity`：独立全屏播放 Activity；`configChanges` 处理旋转等配置变化，支持画中画；退出时清理 `PlaybackSession` 文件。
 - `MoonVideoApp`：初始化 `WatchHistory`、`SettingsRepository`，并配置 Coil OkHttp 客户端 / 磁盘缓存。
 

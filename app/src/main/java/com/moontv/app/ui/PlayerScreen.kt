@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -48,7 +50,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -58,9 +62,11 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,10 +76,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -94,12 +99,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -109,19 +117,30 @@ import androidx.media3.common.Player
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.moontv.app.data.PlaybackVariant
-import com.moontv.app.ui.components.GlowCard
+import com.moontv.app.ui.components.AppCard
+import com.moontv.app.ui.components.FastScrollBar
 import com.moontv.app.ui.components.InfoPill
+import com.moontv.app.ui.components.MoonButton
+import com.moontv.app.ui.components.MoonButtonVariant
 import com.moontv.app.ui.components.MoonChip
-import com.moontv.app.ui.theme.GlassBorder
-import com.moontv.app.ui.theme.MoonCoral
-import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.MoonVioletLight
-import com.moontv.app.ui.theme.SpaceBlack
-import com.moontv.app.ui.theme.SpaceSurface
-import com.moontv.app.ui.theme.TextPrimary
-import com.moontv.app.ui.theme.TextSecondary
-import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.ui.components.SoftDivider
+import com.moontv.app.ui.components.moonSwitchColors
+import com.moontv.app.ui.theme.CardSurface
+import com.moontv.app.ui.theme.CinemaError
+import com.moontv.app.ui.theme.CinemaErrorSoft
+import com.moontv.app.ui.theme.CinemaRed
+import com.moontv.app.ui.theme.CinemaRedDark
+import com.moontv.app.ui.theme.CinemaRedSoft
+import com.moontv.app.ui.theme.CinemaTeal
+import com.moontv.app.ui.theme.CinemaTealSoft
+import com.moontv.app.ui.theme.Hairline
+import com.moontv.app.ui.theme.InkPrimary
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.OnVideoPrimary
+import com.moontv.app.ui.theme.OnVideoSecondary
+import com.moontv.app.ui.theme.OnVideoTertiary
+import com.moontv.app.ui.theme.SoftSurface
+import com.moontv.app.ui.theme.SoftSurfaceStrong
 import com.moontv.app.util.episodeDisplayIndices
 import com.moontv.app.util.formatDuration
 import kotlinx.coroutines.Job
@@ -130,6 +149,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private val PlayerAccent = Color(0xFFFF7163)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -280,7 +301,7 @@ fun PlayerScreen(
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(
-                            color = MoonCyan,
+                            color = Color.White,
                             strokeWidth = 2.5.dp,
                             modifier = Modifier.size(42.dp)
                         )
@@ -288,7 +309,7 @@ fun PlayerScreen(
                         Text(
                             text = state.bufferingHint ?: "正在缓冲…",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                            color = OnVideoSecondary
                         )
                     }
                 }
@@ -299,11 +320,11 @@ fun PlayerScreen(
                     Text(
                         text = seekFeedback!!,
                         style = MaterialTheme.typography.titleLarge,
-                        color = TextPrimary,
+                        color = OnVideoPrimary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
-                            .background(Color.Black.copy(alpha = 0.58f))
-                            .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
+                            .background(Color.Black.copy(alpha = 0.64f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(18.dp))
                             .padding(horizontal = 24.dp, vertical = 16.dp)
                     )
                 }
@@ -320,11 +341,11 @@ fun PlayerScreen(
                     Text(
                         text = gestureFeedback!!,
                         style = MaterialTheme.typography.labelLarge,
-                        color = TextPrimary,
+                        color = OnVideoPrimary,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.62f))
-                            .border(1.dp, GlassBorder, CircleShape)
+                            .background(Color.Black.copy(alpha = 0.68f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape)
                             .padding(horizontal = 18.dp, vertical = 10.dp)
                     )
                 }
@@ -464,7 +485,7 @@ private fun PlayerTopBar(
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                    listOf(Color.Black.copy(alpha = 0.74f), Color.Transparent)
                 )
             )
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -475,12 +496,13 @@ private fun PlayerTopBar(
             modifier = Modifier
                 .size(42.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
+                .background(Color.Black.copy(alpha = 0.36f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
         ) {
             Icon(
                 Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "返回",
-                tint = TextPrimary,
+                tint = OnVideoPrimary,
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -488,8 +510,8 @@ private fun PlayerTopBar(
         Column(Modifier.weight(1f)) {
             Text(
                 text = state.title,
-                style = MaterialTheme.typography.titleSmall,
-                color = TextPrimary,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = OnVideoPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -500,21 +522,21 @@ private fun PlayerTopBar(
                     state.variantName
                 },
                 style = MaterialTheme.typography.labelSmall,
-                color = TextSecondary,
+                color = OnVideoSecondary,
                 maxLines = 1
             )
         }
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
-                .clickable(onClick = onSpeed)
+                .background(PlayerAccent)
+                .clickable(role = Role.Button, onClick = onSpeed)
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             Text(
                 text = "${formatSpeed(state.speed)}x",
-                style = MaterialTheme.typography.labelLarge,
-                color = MoonCyan
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = Color.White
             )
         }
         Spacer(Modifier.width(7.dp))
@@ -524,12 +546,13 @@ private fun PlayerTopBar(
                 modifier = Modifier
                     .size(40.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.09f))
+                    .background(Color.Black.copy(alpha = 0.36f))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
             ) {
                 Icon(
                     Icons.Rounded.PictureInPictureAlt,
                     contentDescription = "画中画",
-                    tint = TextPrimary,
+                    tint = OnVideoPrimary,
                     modifier = Modifier.size(21.dp)
                 )
             }
@@ -540,12 +563,13 @@ private fun PlayerTopBar(
             modifier = Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.09f))
+                .background(Color.Black.copy(alpha = 0.36f))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
         ) {
             Icon(
                 Icons.Rounded.Settings,
                 contentDescription = "播放设置",
-                tint = TextPrimary,
+                tint = OnVideoPrimary,
                 modifier = Modifier.size(21.dp)
             )
         }
@@ -568,12 +592,12 @@ private fun CenterControls(
                 modifier = Modifier
                     .size(74.dp)
                     .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.30f))
-                    .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
-                    color = MoonCyan,
+                    color = Color.White,
                     strokeWidth = 2.5.dp,
                     modifier = Modifier.size(34.dp)
                 )
@@ -582,10 +606,10 @@ private fun CenterControls(
             Text(
                 text = bufferingHint ?: "正在缓冲…",
                 style = MaterialTheme.typography.labelMedium,
-                color = TextPrimary.copy(alpha = 0.82f),
+                color = OnVideoPrimary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.38f))
+                    .background(Color.Black.copy(alpha = 0.50f))
                     .padding(horizontal = 14.dp, vertical = 7.dp)
             )
         }
@@ -600,12 +624,13 @@ private fun CenterControls(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.24f))
+                .background(Color.Black.copy(alpha = 0.38f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
         ) {
             Icon(
                 Icons.Rounded.Replay10,
                 contentDescription = "后退10秒",
-                tint = TextPrimary,
+                tint = OnVideoPrimary,
                 modifier = Modifier.size(27.dp)
             )
         }
@@ -613,13 +638,9 @@ private fun CenterControls(
             modifier = Modifier
                 .size(74.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(MoonViolet, Color(0xFF6D5DF6))
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
-                .clickable(onClick = onToggle),
+                .background(PlayerAccent)
+                .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+                .clickable(role = Role.Button, onClick = onToggle),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -638,12 +659,13 @@ private fun CenterControls(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(Color.Black.copy(alpha = 0.24f))
+                .background(Color.Black.copy(alpha = 0.38f))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape)
         ) {
             Icon(
                 Icons.Rounded.Forward10,
                 contentDescription = "前进10秒",
-                tint = TextPrimary,
+                tint = OnVideoPrimary,
                 modifier = Modifier.size(27.dp)
             )
         }
@@ -686,12 +708,12 @@ private fun PlayerBottomBar(
             Text(
                 text = formatDuration(seekPreview ?: state.positionMs),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (seekPreview != null) MoonCyan else TextSecondary
+                color = if (seekPreview != null) PlayerAccent else OnVideoSecondary
             )
             Text(
                 text = " / ${formatDuration(state.durationMs)}",
                 style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary
+                color = OnVideoTertiary
             )
             Spacer(Modifier.weight(1f))
             Text(
@@ -701,11 +723,12 @@ private fun PlayerBottomBar(
                     "选集"
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = TextPrimary,
+                color = OnVideoPrimary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .clickable(onClick = onEpisodes)
+                    .background(Color.Black.copy(alpha = 0.42f))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button, onClick = onEpisodes)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             )
             Spacer(Modifier.width(6.dp))
@@ -717,7 +740,11 @@ private fun PlayerBottomBar(
                 Icon(
                     Icons.Rounded.SkipNext,
                     contentDescription = "下一集",
-                    tint = if (state.episodeIndex < state.episodeCount - 1) TextPrimary else TextTertiary,
+                    tint = if (state.episodeIndex < state.episodeCount - 1) {
+                        OnVideoPrimary
+                    } else {
+                        OnVideoTertiary.copy(alpha = 0.6f)
+                    },
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -728,7 +755,7 @@ private fun PlayerBottomBar(
                 Icon(
                     if (isLandscape) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                     contentDescription = "全屏",
-                    tint = TextPrimary,
+                    tint = OnVideoPrimary,
                     modifier = Modifier.size(23.dp)
                 )
             }
@@ -762,19 +789,19 @@ private fun PlayerSeekBar(
             val trackHeight = 4.dp.toPx()
             val corner = CornerRadius(trackHeight / 2f)
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.15f),
+                color = Color.White.copy(alpha = 0.22f),
                 topLeft = Offset(0f, trackY - trackHeight / 2f),
                 size = Size(size.width, trackHeight),
                 cornerRadius = corner
             )
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.32f),
+                color = Color.White.copy(alpha = 0.42f),
                 topLeft = Offset(0f, trackY - trackHeight / 2f),
                 size = Size(size.width * buffered, trackHeight),
                 cornerRadius = corner
             )
             drawRoundRect(
-                brush = Brush.horizontalGradient(listOf(MoonViolet, MoonCyan)),
+                color = PlayerAccent,
                 topLeft = Offset(0f, trackY - trackHeight / 2f),
                 size = Size(size.width * fraction, trackHeight),
                 cornerRadius = corner
@@ -786,7 +813,7 @@ private fun PlayerSeekBar(
                 center = Offset(handleX, trackY)
             )
             drawCircle(
-                color = MoonViolet.copy(alpha = 0.5f),
+                color = PlayerAccent.copy(alpha = 0.55f),
                 radius = 9.dp.toPx(),
                 center = Offset(handleX, trackY),
                 style = Stroke(1.5.dp.toPx())
@@ -856,51 +883,50 @@ private fun PlayerSettingsSheet(
         AspectRatioFrameLayout.RESIZE_MODE_FILL to "拉伸铺满",
         AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "裁剪铺满"
     )
+    val sectionStyle = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SpaceSurface,
-        contentColor = TextPrimary,
-        dragHandle = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                )
-            }
-        }
+        containerColor = CardSurface,
+        contentColor = InkPrimary,
+        dragHandle = { SheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp)
+                .padding(bottom = 24.dp)
                 .navigationBarsPadding()
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "播放设置",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
-                )
-                Spacer(Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "播放设置",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = InkPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 InfoPill(
                     text = if (state.smartBuffer) "原画质 · 智能缓冲" else "原画质",
-                    color = MoonCyan
+                    color = CinemaTeal,
+                    background = CinemaTealSoft
                 )
             }
+
             Spacer(Modifier.height(18.dp))
-            Text("倍速", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-            Spacer(Modifier.height(10.dp))
+            Text("播放速度", style = sectionStyle, color = InkPrimary)
+            Spacer(Modifier.height(9.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -913,188 +939,316 @@ private fun PlayerSettingsSheet(
                     )
                 }
             }
-            Spacer(Modifier.height(18.dp))
+
+            Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.045f))
-                    .clickable { onSmartBuffer(!state.smartBuffer) }
+                    .background(SoftSurface)
+                    .clickable(role = Role.Button) { onSmartBuffer(!state.smartBuffer) }
                     .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    Icons.Rounded.Speed,
-                    contentDescription = null,
-                    tint = MoonCyan,
-                    modifier = Modifier.size(22.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CinemaTealSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = CinemaTeal,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
                 Spacer(Modifier.width(11.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("智能缓冲", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+                    Text(
+                        text = "智能缓冲",
+                        style = sectionStyle,
+                        color = InkPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "保持原始画质，按倍速与实时网络动态增加预缓冲并加快缓冲恢复，不限制分辨率与码率",
                         style = MaterialTheme.typography.bodySmall,
-                        color = TextTertiary
+                        color = InkSecondary
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 Switch(
                     checked = state.smartBuffer,
                     onCheckedChange = onSmartBuffer,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = MoonViolet,
-                        uncheckedThumbColor = TextSecondary,
-                        uncheckedTrackColor = Color.White.copy(alpha = 0.08f)
-                    )
+                    colors = moonSwitchColors()
                 )
             }
-            Spacer(Modifier.height(18.dp))
-            Text("画面比例", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-            Spacer(Modifier.height(9.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+
+            Spacer(Modifier.height(16.dp))
+            AppCard(
+                modifier = Modifier.fillMaxWidth(),
+                corner = 18.dp
             ) {
-                resizeModes.forEach { (mode, label) ->
-                    MoonChip(
-                        text = label,
-                        selected = resizeMode == mode,
-                        onClick = { onResizeModeChange(mode) }
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Brightness6,
+                            contentDescription = null,
+                            tint = CinemaRed,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text("画面与声音", style = sectionStyle, color = InkPrimary)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("画面比例", style = MaterialTheme.typography.labelMedium, color = InkSecondary)
+                    Spacer(Modifier.height(8.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        resizeModes.forEach { (mode, label) ->
+                            MoonChip(
+                                text = label,
+                                selected = resizeMode == mode,
+                                onClick = { onResizeModeChange(mode) }
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    SoftDivider()
+                    Spacer(Modifier.height(4.dp))
+                    PlayerSettingSlider(
+                        icon = Icons.Rounded.Brightness6,
+                        label = "亮度",
+                        value = brightness,
+                        valueText = "${(brightness * 100).roundToInt()}%",
+                        valueRange = 0.02f..1f,
+                        onValueChange = onBrightnessChange
+                    )
+                    PlayerSettingSlider(
+                        icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                        label = "音量",
+                        value = state.volume,
+                        valueText = "${(state.volume * 100).roundToInt()}%",
+                        valueRange = 0f..1f,
+                        onValueChange = onVolumeChange
                     )
                 }
             }
-            Spacer(Modifier.height(18.dp))
-            Text("亮度与音量", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-            Spacer(Modifier.height(6.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "亮度",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
-                    modifier = Modifier.width(42.dp)
-                )
-                Slider(
-                    value = brightness,
-                    onValueChange = onBrightnessChange,
-                    valueRange = 0.02f..1f,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "${(brightness * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary,
-                    modifier = Modifier.width(42.dp)
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "音量",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary,
-                    modifier = Modifier.width(42.dp)
-                )
-                Slider(
-                    value = state.volume,
-                    onValueChange = onVolumeChange,
-                    valueRange = 0f..1f,
-                    modifier = Modifier.weight(1f)
-                )
-                Text(
-                    text = "${(state.volume * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary,
-                    modifier = Modifier.width(42.dp)
-                )
-            }
+
             if (state.audioTracks.size > 1) {
-                Spacer(Modifier.height(16.dp))
-                Text("音轨", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Spacer(Modifier.height(9.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(Modifier.height(14.dp))
+                AppCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    corner = 18.dp
                 ) {
-                    MoonChip(
-                        text = "自动",
-                        selected = state.audioAuto,
-                        onClick = onAutoAudio
-                    )
-                    state.audioTracks.forEach { track ->
-                        MoonChip(
-                            text = track.label,
-                            selected = !state.audioAuto && track.selected,
-                            onClick = { onSelectAudio(track.groupIndex, track.trackIndex) }
-                        )
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Audiotrack,
+                                contentDescription = null,
+                                tint = CinemaRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text("音轨", style = sectionStyle, color = InkPrimary)
+                        }
+                        Spacer(Modifier.height(11.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MoonChip(
+                                text = "自动",
+                                selected = state.audioAuto,
+                                onClick = onAutoAudio
+                            )
+                            state.audioTracks.forEach { track ->
+                                MoonChip(
+                                    text = track.label,
+                                    selected = !state.audioAuto && track.selected,
+                                    onClick = { onSelectAudio(track.groupIndex, track.trackIndex) }
+                                )
+                            }
+                        }
                     }
                 }
             }
+
             if (state.textTracks.isNotEmpty()) {
-                Spacer(Modifier.height(16.dp))
-                Text("字幕", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Spacer(Modifier.height(9.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(Modifier.height(14.dp))
+                AppCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    corner = 18.dp
                 ) {
-                    MoonChip(
-                        text = "自动",
-                        selected = state.subtitlesAuto,
-                        onClick = onAutoText
-                    )
-                    MoonChip(
-                        text = "关闭",
-                        selected = state.subtitlesDisabled,
-                        onClick = onDisableText
-                    )
-                    state.textTracks.forEach { track ->
-                        MoonChip(
-                            text = track.label,
-                            selected = !state.subtitlesAuto &&
-                                !state.subtitlesDisabled &&
-                                track.selected,
-                            onClick = { onSelectText(track.groupIndex, track.trackIndex) }
-                        )
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Subtitles,
+                                contentDescription = null,
+                                tint = CinemaRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text("字幕", style = sectionStyle, color = InkPrimary)
+                        }
+                        Spacer(Modifier.height(11.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            MoonChip(
+                                text = "自动",
+                                selected = state.subtitlesAuto,
+                                onClick = onAutoText
+                            )
+                            MoonChip(
+                                text = "关闭",
+                                selected = state.subtitlesDisabled,
+                                onClick = onDisableText
+                            )
+                            state.textTracks.forEach { track ->
+                                MoonChip(
+                                    text = track.label,
+                                    selected = !state.subtitlesAuto &&
+                                        !state.subtitlesDisabled &&
+                                        track.selected,
+                                    onClick = { onSelectText(track.groupIndex, track.trackIndex) }
+                                )
+                            }
+                        }
                     }
                 }
             }
+
             if (variants.size > 1) {
-                Spacer(Modifier.height(20.dp))
-                Text("播放线路", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                Spacer(Modifier.height(9.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Spacer(Modifier.height(14.dp))
+                AppCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    corner = 18.dp
                 ) {
-                    variants.forEachIndexed { index, variant ->
-                        MoonChip(
-                            text = "线路 ${index + 1} · ${variant.sourceName.ifBlank { variant.source }}",
-                            selected = index == state.variantIndex,
-                            onClick = { onSwitchVariant(index) }
-                        )
+                    Column(Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapVert,
+                                contentDescription = null,
+                                tint = CinemaRed,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(7.dp))
+                            Text("播放线路", style = sectionStyle, color = InkPrimary)
+                        }
+                        Spacer(Modifier.height(11.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            variants.forEachIndexed { index, variant ->
+                                MoonChip(
+                                    text = "线路 ${index + 1} · ${variant.sourceName.ifBlank { variant.source }}",
+                                    selected = index == state.variantIndex,
+                                    onClick = { onSwitchVariant(index) }
+                                )
+                            }
+                        }
                     }
                 }
             }
+
             Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(9.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                TextButton(onClick = onRetry) {
-                    Text("重试当前集", color = MoonCyan)
-                }
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDismiss) {
-                    Text("完成", color = TextSecondary)
-                }
+                MoonButton(
+                    text = "重试当前集",
+                    onClick = onRetry,
+                    modifier = Modifier.weight(1f),
+                    icon = Icons.Rounded.Refresh,
+                    variant = MoonButtonVariant.OUTLINE
+                )
+                MoonButton(
+                    text = "完成",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                    icon = null
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun SheetDragHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(top = 10.dp, bottom = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .width(40.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(SoftSurfaceStrong)
+        )
+    }
+}
+
+@Composable
+private fun PlayerSettingSlider(
+    icon: ImageVector,
+    label: String,
+    value: Float,
+    valueText: String,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = InkSecondary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = InkSecondary,
+            modifier = Modifier.width(34.dp)
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = CinemaRed,
+                activeTrackColor = CinemaRed,
+                inactiveTrackColor = SoftSurfaceStrong,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent
+            )
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = valueText,
+            style = MaterialTheme.typography.labelSmall,
+            color = InkSecondary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(40.dp)
+        )
     }
 }
 
@@ -1126,24 +1280,9 @@ private fun PlayerEpisodeSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = SpaceSurface,
-        contentColor = TextPrimary,
-        dragHandle = {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp, bottom = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.22f))
-                )
-            }
-        }
+        containerColor = CardSurface,
+        contentColor = InkPrimary,
+        dragHandle = { SheetDragHandle() }
     ) {
         Column(
             modifier = Modifier
@@ -1159,34 +1298,42 @@ private fun PlayerEpisodeSheet(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = "选集",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = InkPrimary
                     )
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = "${state.variantName} · 共 ${episodes.size} 集",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary
+                        style = MaterialTheme.typography.bodySmall,
+                        color = InkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(1.dp, GlassBorder, CircleShape)
-                        .clickable { reversed = !reversed }
+                        .background(if (reversed) CinemaRedSoft else SoftSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (reversed) CinemaRed.copy(alpha = 0.24f) else Hairline,
+                            shape = CircleShape
+                        )
+                        .clickable(role = Role.Button) { reversed = !reversed }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             Icons.Rounded.SwapVert,
                             contentDescription = null,
-                            tint = MoonCyan,
+                            tint = if (reversed) CinemaRed else InkSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (reversed) "倒序" else "正序",
                             style = MaterialTheme.typography.labelMedium,
-                            color = TextSecondary
+                            color = if (reversed) CinemaRedDark else InkSecondary
                         )
                     }
                 }
@@ -1194,23 +1341,25 @@ private fun PlayerEpisodeSheet(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.07f))
+                        .background(SoftSurface)
                 ) {
                     Icon(
                         Icons.Rounded.Close,
                         contentDescription = "关闭",
-                        tint = TextSecondary,
-                        modifier = Modifier.size(18.dp)
+                        tint = InkSecondary,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
             if (variants.size > 1) {
                 Spacer(Modifier.height(12.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     variants.forEachIndexed { index, variant ->
                         MoonChip(
@@ -1230,7 +1379,7 @@ private fun PlayerEpisodeSheet(
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(5),
                     state = gridState,
-                    contentPadding = PaddingValues(end = 34.dp),
+                    contentPadding = PaddingValues(end = 30.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxSize()
@@ -1243,7 +1392,7 @@ private fun PlayerEpisodeSheet(
                         )
                     }
                 }
-                com.moontv.app.ui.components.FastScrollBar(
+                FastScrollBar(
                     gridState = gridState,
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -1257,32 +1406,25 @@ private fun PlayerEpisodeSheet(
 
 @Composable
 private fun PlayerEpisodeCell(number: Int, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (selected) {
-                    Brush.linearGradient(listOf(MoonViolet, Color(0xFF6D5DF6)))
-                } else {
-                    Brush.linearGradient(
-                        listOf(Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.035f))
-                    )
-                }
-            )
+            .height(50.dp)
+            .clip(shape)
+            .background(if (selected) CinemaRed else CardSurface)
             .border(
-                1.dp,
-                if (selected) MoonVioletLight.copy(alpha = 0.6f) else GlassBorder,
-                RoundedCornerShape(12.dp)
+                width = 1.dp,
+                color = if (selected) CinemaRed else Hairline,
+                shape = shape
             )
-            .clickable(onClick = onClick),
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = number.toString(),
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-            color = if (selected) TextPrimary else TextSecondary
+            color = if (selected) Color.White else InkPrimary
         )
     }
 }
@@ -1298,49 +1440,73 @@ private fun PlayerErrorOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.58f)),
+            .background(Color.Black.copy(alpha = 0.64f)),
         contentAlignment = Alignment.Center
     ) {
-        GlowCard(modifier = Modifier.fillMaxWidth(0.86f)) {
+        AppCard(
+            modifier = Modifier.fillMaxWidth(0.88f),
+            corner = 24.dp
+        ) {
             Column(
                 modifier = Modifier.padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(MoonCoral.copy(alpha = 0.16f)),
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaErrorSoft),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Rounded.WarningAmber,
                         contentDescription = null,
-                        tint = MoonCoral,
-                        modifier = Modifier.size(28.dp)
+                        tint = CinemaError,
+                        modifier = Modifier.size(27.dp)
                     )
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(13.dp))
                 Text(
-                    text = "播放失败",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary
+                    text = "无法播放当前内容",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = InkPrimary
                 )
                 Spacer(Modifier.height(7.dp))
                 Text(
                     text = message,
                     style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    color = InkSecondary,
+                    textAlign = TextAlign.Center
                 )
                 Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    MoonChip(text = "重试", icon = Icons.Rounded.PlayArrow, onClick = onRetry)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    MoonButton(
+                        text = "重试",
+                        onClick = onRetry,
+                        modifier = Modifier.weight(1f),
+                        icon = Icons.Rounded.Refresh
+                    )
                     if (hasMultipleVariants) {
-                        MoonChip(text = "切换线路", icon = Icons.Rounded.SwapVert, onClick = onSwitchLine)
+                        MoonButton(
+                            text = "切换线路",
+                            onClick = onSwitchLine,
+                            modifier = Modifier.weight(1f),
+                            icon = Icons.Rounded.SwapVert,
+                            variant = MoonButtonVariant.SOFT
+                        )
                     }
-                    MoonChip(text = "返回", icon = Icons.AutoMirrored.Rounded.ArrowBack, onClick = onBack)
                 }
+                Spacer(Modifier.height(9.dp))
+                MoonButton(
+                    text = "返回详情",
+                    onClick = onBack,
+                    modifier = Modifier.fillMaxWidth(),
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    variant = MoonButtonVariant.OUTLINE
+                )
             }
         }
     }

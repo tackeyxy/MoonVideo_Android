@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,23 +23,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,10 +45,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,26 +62,39 @@ import com.moontv.app.data.SettingsRepository
 import com.moontv.app.data.WatchHistory
 import com.moontv.app.ui.UpdateState
 import com.moontv.app.ui.UpdateViewModel
-import com.moontv.app.ui.components.GlowCard
+import com.moontv.app.ui.components.AppCard
 import com.moontv.app.ui.components.InfoPill
 import com.moontv.app.ui.components.MoonButton
 import com.moontv.app.ui.components.MoonLogo
 import com.moontv.app.ui.components.SectionHeader
-import com.moontv.app.ui.components.moonBackground
-import com.moontv.app.ui.theme.GlassBorder
-import com.moontv.app.ui.theme.MoonCoral
-import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonGold
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.MoonVioletLight
-import com.moontv.app.ui.theme.SpaceSurface
-import com.moontv.app.ui.theme.TextPrimary
-import com.moontv.app.ui.theme.TextSecondary
-import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.ui.components.SoftDivider
+import com.moontv.app.ui.components.appBackground
+import com.moontv.app.ui.components.moonSwitchColors
+import com.moontv.app.ui.theme.CardSurface
+import com.moontv.app.ui.theme.CinemaAmber
+import com.moontv.app.ui.theme.CinemaAmberSoft
+import com.moontv.app.ui.theme.CinemaError
+import com.moontv.app.ui.theme.CinemaErrorSoft
+import com.moontv.app.ui.theme.CinemaRed
+import com.moontv.app.ui.theme.CinemaRedDark
+import com.moontv.app.ui.theme.CinemaRedSoft
+import com.moontv.app.ui.theme.CinemaTeal
+import com.moontv.app.ui.theme.CinemaTealSoft
+import com.moontv.app.ui.theme.InkPrimary
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.InkTertiary
+import com.moontv.app.ui.theme.SoftSurface
+import com.moontv.app.ui.theme.SoftSurfaceStrong
 import com.moontv.app.util.formatSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private data class UpdateBadge(
+    val label: String,
+    val color: Color,
+    val background: Color
+)
 
 @OptIn(ExperimentalCoilApi::class)
 @Composable
@@ -96,7 +108,7 @@ fun SettingsScreen(
     val autoNext by SettingsRepository.autoNext.collectAsStateWithLifecycle()
     val autoFallback by SettingsRepository.autoFallback.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var cacheSize by remember { mutableLongStateOf(0L) }
+    var cacheSize by remember { mutableStateOf<Long?>(null) }
     var showClearCacheDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
 
@@ -107,148 +119,59 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .moonBackground()
+            .appBackground()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
-        Text("设置", style = MaterialTheme.typography.headlineLarge)
+        Spacer(Modifier.height(18.dp))
+        Text(
+            text = "设置",
+            style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+            color = InkPrimary
+        )
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "让每一次观看都更顺手",
+            text = "管理播放体验、存储与应用更新",
             style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary
+            color = InkSecondary
         )
         Spacer(Modifier.height(18.dp))
 
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                MoonLogo(showWordmark = false)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "MoonVideo",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black)
-                    )
-                    Text(
-                        text = "月光影视 · v${BuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextTertiary
-                    )
-                }
-                when (val state = updateState) {
-                    is UpdateState.Available -> InfoPill("发现 v${state.info.versionName}", color = MoonGold)
-                    is UpdateState.Downloading -> InfoPill("下载 ${(state.progress * 100).toInt()}%", color = MoonCyan)
-                    is UpdateState.Downloaded -> InfoPill("待安装", color = MoonCyan)
-                    is UpdateState.UpToDate -> InfoPill("已是最新", color = MoonCyan)
-                    else -> InfoPill("稳定版", color = MoonVioletLight)
-                }
-            }
-        }
+        AppIdentityCard(updateState = updateState)
 
-        Spacer(Modifier.height(28.dp))
-        SectionHeader(
-            title = "更新",
-            subtitle = "自动检查每 5 分钟节流，手动检查可立即刷新",
-            modifier = Modifier.padding(bottom = 11.dp)
-        )
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(18.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SettingIcon(Icons.Rounded.SystemUpdate, MoonVioletLight)
-                    Spacer(Modifier.width(13.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("应用更新", style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-                        Text(
-                            text = updateStatusText(updateState),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = updateStatusColor(updateState)
-                        )
-                    }
-                }
-                val downloading = updateState is UpdateState.Downloading
-                if (downloading) {
-                    val state = updateState as UpdateState.Downloading
-                    Spacer(Modifier.height(14.dp))
-                    LinearProgressIndicator(
-                        progress = { state.progress },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape),
-                        color = MoonCyan,
-                        trackColor = Color.White.copy(alpha = 0.08f)
-                    )
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    val label = when (updateState) {
-                        is UpdateState.Available -> "立即更新"
-                        is UpdateState.Downloaded -> "立即安装"
-                        is UpdateState.Downloading -> "正在下载"
-                        else -> "检查更新"
-                    }
-                    val icon = when (updateState) {
-                        is UpdateState.Downloaded -> Icons.Rounded.SystemUpdate
-                        else -> Icons.Rounded.CloudDownload
-                    }
-                    MoonButton(
-                        text = label,
-                        icon = icon,
-                        enabled = updateState !is UpdateState.Downloading,
-                        onClick = {
-                            when (updateState) {
-                                is UpdateState.Available -> onDownloadUpdate()
-                                is UpdateState.Downloaded -> updateViewModel.install()
-                                is UpdateState.Downloading -> Unit
-                                else -> updateViewModel.checkManually()
-                            }
-                        }
-                    )
-                    Spacer(Modifier.weight(1f))
-                }
-            }
-        }
-
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         SectionHeader(
             title = "播放体验",
-            subtitle = "保持原画质，针对倍速与弱网环境自动优化",
-            modifier = Modifier.padding(bottom = 11.dp)
+            subtitle = "按网络和倍速自动优化，保持原始画质"
         )
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(10.dp))
+        AppCard(modifier = Modifier.fillMaxWidth()) {
             Column {
                 SettingSwitchRow(
                     icon = Icons.Rounded.Tune,
-                    color = MoonCyan,
+                    iconTint = CinemaTeal,
+                    iconBackground = CinemaTealSoft,
                     title = "智能缓冲",
-                    subtitle = "不限制分辨率与码率，按倍速与网络状态动态调整预缓冲，保持画质同时提升流畅度",
+                    subtitle = "按倍速与网络状态动态调整预缓冲，保持画质同时减少卡顿",
                     checked = smartBuffer,
                     onCheckedChange = SettingsRepository::setSmartBuffer
                 )
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.055f))
-                        .padding(horizontal = 18.dp)
-                )
+                SoftDivider(Modifier.padding(horizontal = 16.dp))
                 SettingSwitchRow(
                     icon = Icons.Rounded.PlayCircle,
-                    color = MoonVioletLight,
+                    iconTint = CinemaRed,
+                    iconBackground = CinemaRedSoft,
                     title = "自动连播",
                     subtitle = "当前集播放结束后自动播放下一集",
                     checked = autoNext,
                     onCheckedChange = SettingsRepository::setAutoNext
                 )
-                RowDivider()
+                SoftDivider(Modifier.padding(horizontal = 16.dp))
                 SettingSwitchRow(
                     icon = Icons.Rounded.SwapVert,
-                    color = MoonGold,
+                    iconTint = CinemaAmber,
+                    iconBackground = CinemaAmberSoft,
                     title = "线路自动切换",
                     subtitle = "当前线路连续失败时自动尝试其它可用线路",
                     checked = autoFallback,
@@ -257,28 +180,30 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(Modifier.height(28.dp))
+        Spacer(Modifier.height(24.dp))
         SectionHeader(
             title = "存储与记录",
-            subtitle = "缓存可在不影响账号的情况下随时清理",
-            modifier = Modifier.padding(bottom = 11.dp)
+            subtitle = "可随时清理，不会影响应用更新"
         )
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(10.dp))
+        AppCard(modifier = Modifier.fillMaxWidth()) {
             Column {
                 SettingActionRow(
                     icon = Icons.Rounded.Storage,
-                    color = MoonGold,
+                    iconTint = CinemaAmber,
+                    iconBackground = CinemaAmberSoft,
                     title = "播放缓存",
-                    subtitle = "${formatSize(cacheSize)} · 分片缓存让回看和倍速更流畅",
+                    subtitle = "${cacheSize?.let(::formatSize) ?: "正在计算…"} · 分片缓存让回看和倍速更流畅",
                     action = "清理",
                     onClick = { showClearCacheDialog = true }
                 )
-                RowDivider()
+                SoftDivider(Modifier.padding(horizontal = 16.dp))
                 SettingActionRow(
                     icon = Icons.Rounded.History,
-                    color = MoonCyan,
+                    iconTint = CinemaTeal,
+                    iconBackground = CinemaTealSoft,
                     title = "观看记录",
-                    subtitle = "清除首页的“继续观看”与播放进度",
+                    subtitle = "清除首页“继续观看”与全部播放进度",
                     action = "清除",
                     onClick = { showClearHistoryDialog = true }
                 )
@@ -286,13 +211,26 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(24.dp))
+        SectionHeader(
+            title = "应用更新",
+            subtitle = "每 5 分钟自动检查，手动检查可立即刷新"
+        )
+        Spacer(Modifier.height(10.dp))
+        UpdateCard(
+            state = updateState,
+            updateViewModel = updateViewModel,
+            onDownloadUpdate = onDownloadUpdate
+        )
+
+        Spacer(Modifier.height(24.dp))
         Text(
             text = "MoonVideo v${BuildConfig.VERSION_NAME} · Build ${BuildConfig.VERSION_CODE}",
             style = MaterialTheme.typography.labelSmall,
-            color = TextTertiary,
+            color = InkTertiary,
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
-        Spacer(Modifier.height(130.dp))
+        Spacer(Modifier.height(24.dp))
     }
 
     if (showClearCacheDialog) {
@@ -332,25 +270,141 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun AppIdentityCard(updateState: UpdateState) {
+    val badge = updateBadge(updateState)
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MoonLogo(showWordmark = false)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "MoonVideo",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                    color = InkPrimary
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "月光影视 · v${BuildConfig.VERSION_NAME}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InkSecondary
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            InfoPill(
+                text = badge.label,
+                color = badge.color,
+                background = badge.background
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(
+    state: UpdateState,
+    updateViewModel: UpdateViewModel,
+    onDownloadUpdate: () -> Unit
+) {
+    AppCard(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingIcon(
+                    icon = Icons.Rounded.SystemUpdate,
+                    tint = CinemaRed,
+                    background = CinemaRedSoft
+                )
+                Spacer(Modifier.width(13.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "应用更新",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = InkPrimary
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = updateStatusText(state),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = updateStatusColor(state)
+                    )
+                }
+            }
+
+            if (state is UpdateState.Downloading) {
+                Spacer(Modifier.height(14.dp))
+                LinearProgressIndicator(
+                    progress = { state.progress.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(CircleShape),
+                    color = CinemaRed,
+                    trackColor = SoftSurfaceStrong
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            val actionLabel = when (state) {
+                is UpdateState.Available -> "立即更新"
+                is UpdateState.Downloading -> "正在下载…"
+                is UpdateState.Downloaded -> "立即安装"
+                is UpdateState.Checking -> "正在检查…"
+                is UpdateState.UpToDate, is UpdateState.Error -> "重新检查"
+                UpdateState.Idle -> "检查更新"
+            }
+            val actionIcon = when (state) {
+                is UpdateState.Available, is UpdateState.Downloading -> Icons.Rounded.CloudDownload
+                is UpdateState.Downloaded -> Icons.Rounded.SystemUpdate
+                else -> Icons.Rounded.Refresh
+            }
+            val enabled = state !is UpdateState.Downloading && state !is UpdateState.Checking
+            MoonButton(
+                text = actionLabel,
+                icon = actionIcon,
+                enabled = enabled,
+                onClick = {
+                    when (state) {
+                        is UpdateState.Available -> onDownloadUpdate()
+                        is UpdateState.Downloaded -> updateViewModel.install()
+                        is UpdateState.Downloading, is UpdateState.Checking -> Unit
+                        else -> updateViewModel.checkManually()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    color: Color
+    icon: ImageVector,
+    tint: Color,
+    background: Color
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(color.copy(alpha = 0.13f)),
+            .size(42.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(background),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }
 
 @Composable
 private fun SettingSwitchRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    color: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBackground: Color,
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -359,80 +413,84 @@ private fun SettingSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(18.dp),
+            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingIcon(icon, color)
+        SettingIcon(icon = icon, tint = iconTint, background = iconBackground)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = InkPrimary
+            )
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = InkSecondary
+            )
         }
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = MoonViolet,
-                checkedBorderColor = MoonVioletLight.copy(alpha = 0.45f),
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = Color.White.copy(alpha = 0.08f),
-                uncheckedBorderColor = GlassBorder
-            )
+            colors = moonSwitchColors()
         )
     }
 }
 
 @Composable
 private fun SettingActionRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    color: Color,
+    icon: ImageVector,
+    iconTint: Color,
+    iconBackground: Color,
     title: String,
     subtitle: String,
-    action: String?,
+    action: String,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
+    val alpha = if (enabled) 1f else 0.45f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = action != null, onClick = onClick)
-            .padding(18.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SettingIcon(icon, color)
+        SettingIcon(icon = icon, tint = iconTint, background = iconBackground)
         Spacer(Modifier.width(13.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, color = TextPrimary)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = TextTertiary)
-        }
-        if (action != null) {
-            Spacer(Modifier.width(10.dp))
             Text(
-                text = action,
-                style = MaterialTheme.typography.labelMedium,
-                color = MoonCyan,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = InkPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall.copy(lineHeight = 18.sp),
+                color = InkSecondary
             )
         }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = action,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+            color = CinemaRedDark.copy(alpha = alpha),
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(CinemaRedSoft.copy(alpha = alpha))
+                .border(
+                    width = 1.dp,
+                    color = CinemaRed.copy(alpha = 0.14f * alpha),
+                    shape = RoundedCornerShape(10.dp)
+                )
+                .padding(horizontal = 11.dp, vertical = 7.dp)
+        )
     }
-}
-
-@Composable
-private fun RowDivider() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 18.dp)
-            .height(1.dp)
-            .background(Color.White.copy(alpha = 0.055f))
-    )
 }
 
 @Composable
@@ -445,21 +503,77 @@ private fun ConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SpaceSurface,
-        titleContentColor = TextPrimary,
-        textContentColor = TextSecondary,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = { Text(text, style = MaterialTheme.typography.bodySmall) },
+        containerColor = CardSurface,
+        shape = RoundedCornerShape(24.dp),
+        titleContentColor = InkPrimary,
+        textContentColor = InkSecondary,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold)
+            )
+        },
+        text = {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text(confirmText, color = MoonCoral)
+                Text(
+                    text = confirmText,
+                    color = CinemaRedDark,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消", color = TextTertiary)
+                Text(
+                    text = "取消",
+                    color = InkSecondary
+                )
             }
         }
+    )
+}
+
+private fun updateBadge(state: UpdateState): UpdateBadge = when (state) {
+    is UpdateState.Available -> UpdateBadge(
+        label = "发现 v${state.info.versionName}",
+        color = CinemaAmber,
+        background = CinemaAmberSoft
+    )
+    is UpdateState.Downloading -> UpdateBadge(
+        label = "下载 ${(state.progress * 100).toInt()}%",
+        color = CinemaTeal,
+        background = CinemaTealSoft
+    )
+    is UpdateState.Downloaded -> UpdateBadge(
+        label = "待安装",
+        color = CinemaTeal,
+        background = CinemaTealSoft
+    )
+    is UpdateState.UpToDate -> UpdateBadge(
+        label = "已是最新",
+        color = CinemaTeal,
+        background = CinemaTealSoft
+    )
+    is UpdateState.Checking -> UpdateBadge(
+        label = "检查中",
+        color = InkSecondary,
+        background = SoftSurface
+    )
+    is UpdateState.Error -> UpdateBadge(
+        label = "检查失败",
+        color = CinemaError,
+        background = CinemaErrorSoft
+    )
+    UpdateState.Idle -> UpdateBadge(
+        label = "正式版",
+        color = CinemaRedDark,
+        background = CinemaRedSoft
     )
 }
 
@@ -468,18 +582,15 @@ private fun updateStatusText(state: UpdateState): String = when (state) {
     is UpdateState.Checking -> "正在检查新版本…"
     is UpdateState.Available -> "发现新版本 v${state.info.versionName}，建议立即更新"
     is UpdateState.Downloading -> "正在下载 v${state.info.versionName} · ${(state.progress * 100).toInt()}%"
-    is UpdateState.Downloaded -> state.message ?: "v${state.info.versionName} 已下载完成，点击立即安装"
+    is UpdateState.Downloaded -> "v${state.info.versionName} 已下载，点击立即安装"
     is UpdateState.UpToDate -> "已是最新版本 v${state.versionName}"
     is UpdateState.Error -> state.message
 }
 
 @Composable
 private fun updateStatusColor(state: UpdateState): Color = when (state) {
-    is UpdateState.Available -> MoonGold
-    is UpdateState.Downloading, is UpdateState.Downloaded -> MoonCyan
-    is UpdateState.UpToDate -> MoonCyan
-    is UpdateState.Error -> MoonCoral
-    else -> TextTertiary
+    is UpdateState.Available -> CinemaAmber
+    is UpdateState.Downloading, is UpdateState.Downloaded, is UpdateState.UpToDate -> CinemaTeal
+    is UpdateState.Error -> CinemaError
+    else -> InkSecondary
 }
-
-

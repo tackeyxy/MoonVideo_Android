@@ -17,13 +17,13 @@
                 android:startY="22"
                 android:type="linear">
                 <item
-                    android:color="#C4B5FD"
+                    android:color="#F47A68"
                     android:offset="0" />
                 <item
-                    android:color="#8B5CF6"
+                    android:color="#CD4335"
                     android:offset="0.52" />
                 <item
-                    android:color="#22D3EE"
+                    android:color="#A92E22"
                     android:offset="1" />
             </gradient>
         </aapt:attr>
@@ -31,6 +31,6 @@
 
     <path
         android:pathData="M54,22 A32,32 0 1 0 54,86 A32,32 0 1 0 54,22 Z"
-        android:strokeColor="#33FFFFFF"
+        android:strokeColor="#33A92E22"
         android:strokeWidth="1.5" />
 </vector>

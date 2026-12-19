@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
 
-    <style name="Theme.MoonVideo" parent="android:style/Theme.Material.NoActionBar">
+    <style name="Theme.MoonVideo" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:windowBackground">@color/space_black</item>
-        <item name="android:colorAccent">@color/moon_violet</item>
+        <item name="android:windowBackground">@color/page_background</item>
+        <item name="android:colorAccent">@color/cinema_red</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:navigationBarDividerColor" tools:targetApi="27">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
@@ -24,7 +24,7 @@
     </style>
 
     <style name="Theme.MoonVideo.Starting" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/space_black</item>
+        <item name="windowSplashScreenBackground">@color/page_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
         <item name="windowSplashScreenAnimationDuration">420</item>
         <item name="postSplashScreenTheme">@style/Theme.MoonVideo</item>

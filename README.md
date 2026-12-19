@@ -18,7 +18,7 @@ app/src/main/java/com/moontv/app/
 ├── data/                                    # 网络、搜索、播放、缓存、历史、更新
 ├── ui/                                      # ViewModel、导航、播放器与通用组件
 │   ├── screens/                             # 首页 / 搜索 / 详情 / 设置
-│   └── theme/                               # 深色太空主题
+│   └── theme/                               # 浅色影院主题
 └── util/                                    # 选集顺序、格式化、原子文件写入
 ```
 

@@ -1,6 +1,5 @@
 package com.moontv.app.ui.screens
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,7 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,55 +30,46 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.SubcomposeAsyncImage
-import coil.request.ImageRequest
-import com.moontv.app.BuildConfig
 import com.moontv.app.data.GroupSnapshotStore
 import com.moontv.app.data.PlaybackSession
 import com.moontv.app.data.WatchHistory
 import com.moontv.app.data.WatchRecord
 import com.moontv.app.data.toPlaybackPayload
-import com.moontv.app.ui.UpdateState
 import com.moontv.app.ui.TrendingKeywords
+import com.moontv.app.ui.UpdateState
 import com.moontv.app.ui.UpdateViewModel
-import com.moontv.app.ui.components.GlowCard
-import com.moontv.app.ui.components.InfoPill
 import com.moontv.app.ui.components.MoonChip
 import com.moontv.app.ui.components.MoonLogo
+import com.moontv.app.ui.components.PosterImage
 import com.moontv.app.ui.components.SectionHeader
-import com.moontv.app.ui.components.moonBackground
-import com.moontv.app.ui.components.titleGradient
-import com.moontv.app.ui.theme.GlassBorder
-import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.MoonVioletLight
-import com.moontv.app.ui.theme.SpaceBlack
-import com.moontv.app.ui.theme.SpaceSurface
-import com.moontv.app.ui.theme.TextPrimary
-import com.moontv.app.ui.theme.TextSecondary
-import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.ui.components.appBackground
+import com.moontv.app.ui.theme.CardSurface
+import com.moontv.app.ui.theme.CinemaAmber
+import com.moontv.app.ui.theme.CinemaAmberSoft
+import com.moontv.app.ui.theme.CinemaRed
+import com.moontv.app.ui.theme.CinemaRedDark
+import com.moontv.app.ui.theme.Hairline
+import com.moontv.app.ui.theme.InkPrimary
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.SoftSurface
 import com.moontv.app.util.formatDuration
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -93,12 +83,14 @@ fun HomeScreen(
     val context = LocalContext.current
     val records by WatchHistory.records.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
-    val visibleRecords = records.filter { !it.completed && it.episodes.isNotEmpty() && it.positionMs > 0L }
+    val visibleRecords = records.filter {
+        !it.completed && it.episodes.isNotEmpty() && it.positionMs > 0L
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .moonBackground()
+            .appBackground()
             .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
@@ -110,22 +102,20 @@ fun HomeScreen(
             onOpenSettings = onOpenSettings
         )
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
 
-        HeroPanel(
-            onOpenSearch = onOpenSearch,
-            onSearchKeyword = onSearchKeyword
-        )
+        SearchHero(onOpenSearch = onOpenSearch)
 
         if (visibleRecords.isNotEmpty()) {
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(28.dp))
             SectionHeader(
                 title = "继续观看",
-                subtitle = "从上次停下的地方继续",
+                subtitle = "从上次停下的地方接着看",
                 modifier = Modifier.padding(bottom = 12.dp)
             )
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 4.dp)
             ) {
                 items(visibleRecords, key = { it.groupKey }) { record ->
                     ContinueWatchingCard(
@@ -153,63 +143,61 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(28.dp))
         SectionHeader(
             title = "热门搜索",
-            subtitle = "一次搜索，多源结果",
-            modifier = Modifier.padding(bottom = 14.dp)
+            subtitle = "点一下，直接查看多源聚合结果",
+            modifier = Modifier.padding(bottom = 12.dp)
         )
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TrendingKeywords.items.forEachIndexed { index, keyword ->
                 MoonChip(
                     text = keyword,
-                    icon = if (index < 3) Icons.Rounded.LocalFireDepartment else null,
+                    icon = if (index < 4) Icons.Rounded.LocalFireDepartment else null,
+                    iconTint = if (index < 4) CinemaAmber else null,
                     onClick = { onSearchKeyword(keyword) }
                 )
             }
         }
 
-        Spacer(Modifier.height(130.dp))
+        Spacer(Modifier.height(28.dp))
     }
 }
 
 @Composable
-private fun HomeHeader(updateAvailable: Boolean, onOpenSettings: () -> Unit) {
+private fun HomeHeader(
+    updateAvailable: Boolean,
+    onOpenSettings: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
         MoonLogo(Modifier.weight(1f))
-        InfoPill("v${BuildConfig.VERSION_NAME}")
-        Spacer(Modifier.width(8.dp))
-        Box {
-            IconButton(
-                onClick = onOpenSettings,
+        if (updateAvailable) {
+            Row(
                 modifier = Modifier
-                    .size(42.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .border(1.dp, GlassBorder, CircleShape)
+                    .background(CinemaAmberSoft)
+                    .border(1.dp, CinemaAmber.copy(alpha = 0.18f), CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "设置",
-                    tint = TextSecondary,
-                    modifier = Modifier.size(21.dp)
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = CinemaAmber,
+                    modifier = Modifier.size(15.dp)
                 )
-            }
-            if (updateAvailable) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = (-2).dp, y = 2.dp)
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(MoonCyan)
-                        .border(2.dp, SpaceBlack, CircleShape)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = "发现新版本",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CinemaAmber
                 )
             }
         }
@@ -217,106 +205,139 @@ private fun HomeHeader(updateAvailable: Boolean, onOpenSettings: () -> Unit) {
 }
 
 @Composable
-private fun HeroPanel(
-    onOpenSearch: () -> Unit,
-    onSearchKeyword: (String) -> Unit
-) {
-    GlowCard(
+private fun SearchHero(onOpenSearch: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(318.dp)
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        Color(0xFFFFE7DF),
+                        Color(0xFFFFF2E7),
+                        CardSurface
+                    )
+                )
+            )
+            .border(1.dp, Color(0xFFF0D9D0), shape)
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            drawCircle(
-                color = Color.White.copy(alpha = 0.06f),
-                radius = size.height * 0.54f,
-                center = Offset(size.width * 0.86f, size.height * 0.18f),
-                style = Stroke(width = 1.dp.toPx())
-            )
-            drawCircle(
-                color = MoonViolet.copy(alpha = 0.16f),
-                radius = size.height * 0.37f,
-                center = Offset(size.width * 0.94f, size.height * 0.30f),
-                style = Stroke(width = 1.dp.toPx())
-            )
-        }
-        androidx.compose.foundation.Image(
-            painter = androidx.compose.ui.res.painterResource(com.moontv.app.R.drawable.ic_moon_logo),
-            contentDescription = null,
+        Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .offset(x = 54.dp, y = (-20).dp)
-                .size(220.dp)
-                .alpha(0.14f)
+                .align(Alignment.TopEnd)
+                .offset(x = 40.dp, y = (-38).dp)
+                .size(148.dp)
+                .clip(CircleShape)
+                .background(CinemaRed.copy(alpha = 0.06f))
         )
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(22.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+                .align(Alignment.TopEnd)
+                .offset(x = 64.dp, y = 6.dp)
+                .size(156.dp)
+                .border(1.dp, CinemaRed.copy(alpha = 0.10f), CircleShape)
+        )
+
+        Column(Modifier.padding(20.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(CinemaRed)
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = "发现好片",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp
+                            ),
+                            color = CinemaRedDark
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "想看的电影，\n从这里开始",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 26.sp,
+                            lineHeight = 35.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = InkPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "多线路片源，自动匹配完整剧集。",
+                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                        color = InkSecondary
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 Box(
-                    Modifier
-                        .size(6.dp)
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .size(68.dp)
                         .clip(CircleShape)
-                        .background(MoonCyan)
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = "MOON VIDEO",
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        color = MoonCyan,
-                        letterSpacing = 2.6.sp,
-                        fontWeight = FontWeight.Bold
+                        .background(Color.White.copy(alpha = 0.78f))
+                        .border(1.dp, CinemaRed.copy(alpha = 0.14f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        tint = CinemaRed,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .offset(x = 1.dp)
                     )
-                )
+                }
             }
-            Spacer(Modifier.height(13.dp))
-            Text(
-                text = "把电影院\n装进口袋",
-                style = MaterialTheme.typography.displayMedium.copy(
-                    lineHeight = 43.sp,
-                    brush = Brush.linearGradient(
-                        listOf(Color.White, MoonVioletLight, MoonCyan.copy(alpha = 0.95f))
-                    )
-                )
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "聚合多源影视 · 极速搜索 · 倍速也流畅",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary
-            )
-            Spacer(Modifier.weight(1f))
+
+            Spacer(Modifier.height(18.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color.White.copy(alpha = 0.08f))
-                    .border(1.dp, GlassBorder, RoundedCornerShape(18.dp))
-                    .clickable(onClick = onOpenSearch)
-                    .padding(horizontal = 15.dp, vertical = 13.dp),
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardSurface)
+                    .border(1.dp, Hairline, RoundedCornerShape(16.dp))
+                    .clickable(role = Role.Button, onClick = onOpenSearch)
+                    .padding(start = 14.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
-                    tint = MoonVioletLight,
+                    tint = InkSecondary,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "搜索电影、剧集、关键词",
+                    text = "搜索电影、剧集或演员",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = TextSecondary,
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = TextTertiary,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(CinemaRed),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
     }
@@ -324,87 +345,80 @@ private fun HeroPanel(
 
 @Composable
 private fun ContinueWatchingCard(record: WatchRecord, onClick: () -> Unit) {
-    Box(
+    val shape = RoundedCornerShape(18.dp)
+    val progress = record.progress.coerceIn(0f, 1f)
+    Row(
         modifier = Modifier
-            .width(252.dp)
-            .height(146.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(titleGradient(record.title))
-            .clickable(onClick = onClick)
+            .width(304.dp)
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, Hairline, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        SubcomposeAsyncImage(
-            model = ImageRequest.Builder(LocalContext.current)
-                .data(record.poster)
-                .crossfade(260)
-                .build(),
-            contentDescription = record.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().alpha(0.46f),
-            loading = {},
-            error = {}
+        PosterImage(
+            url = record.poster,
+            title = record.title,
+            modifier = Modifier
+                .width(62.dp)
+                .height(86.dp),
+            shape = RoundedCornerShape(12.dp)
         )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, SpaceBlack.copy(alpha = 0.82f))
-                    )
-                )
-        )
-        Row(
-            modifier = Modifier.fillMaxSize().padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(MoonViolet.copy(alpha = 0.92f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "继续播放",
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = record.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = TextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = "${record.episodeLabel} · 看到 ${formatDuration(record.positionMs)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = TextSecondary,
-                    maxLines = 1
-                )
-            }
-        }
+        Spacer(Modifier.width(12.dp))
         Column(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            modifier = Modifier
+                .weight(1f)
+                .height(86.dp)
         ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.15f))
-            ) {
+            Text(
+                text = record.title,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    lineHeight = 18.sp
+                ),
+                color = InkPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${record.episodeLabel} · 看到 ${formatDuration(record.positionMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier
-                        .fillMaxWidth(record.progress)
-                        .height(3.dp)
-                        .background(Brush.horizontalGradient(listOf(MoonViolet, MoonCyan)))
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(SoftSurface)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceAtLeast(0.03f))
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .background(CinemaRed)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "继续",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = CinemaRedDark
+                )
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = CinemaRed,
+                    modifier = Modifier.size(15.dp)
                 )
             }
         }
     }
 }
-

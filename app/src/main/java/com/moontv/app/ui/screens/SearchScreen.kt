@@ -1,6 +1,7 @@
 package com.moontv.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -8,27 +9,30 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -36,6 +40,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -45,23 +50,20 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,15 +72,16 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moontv.app.data.MovieGroup
@@ -88,30 +91,34 @@ import com.moontv.app.ui.SearchUiState
 import com.moontv.app.ui.SearchViewModel
 import com.moontv.app.ui.TrendingKeywords
 import com.moontv.app.ui.TypeFilter
+import com.moontv.app.ui.components.AppCard
 import com.moontv.app.ui.components.EmptyState
 import com.moontv.app.ui.components.FastScrollBar
-import com.moontv.app.ui.components.GlowCard
 import com.moontv.app.ui.components.InfoPill
+import com.moontv.app.ui.components.MoonButton
+import com.moontv.app.ui.components.MoonButtonVariant
 import com.moontv.app.ui.components.MoonChip
 import com.moontv.app.ui.components.PosterImage
 import com.moontv.app.ui.components.SectionHeader
 import com.moontv.app.ui.components.ShimmerBox
-import com.moontv.app.ui.components.moonBackground
+import com.moontv.app.ui.components.SoftDivider
+import com.moontv.app.ui.components.appBackground
 import com.moontv.app.ui.components.shimmer
-import com.moontv.app.ui.theme.GlassBorder
-import com.moontv.app.ui.theme.GlassBorderStrong
-import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonGold
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.MoonVioletLight
-import com.moontv.app.ui.theme.SpaceBlack
-import com.moontv.app.ui.theme.SpaceSurface
-import com.moontv.app.ui.theme.SpaceSurfaceHigh
-import com.moontv.app.ui.theme.TextPrimary
-import com.moontv.app.ui.theme.TextSecondary
-import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.ui.theme.CardSurface
+import com.moontv.app.ui.theme.CinemaAmber
+import com.moontv.app.ui.theme.CinemaAmberSoft
+import com.moontv.app.ui.theme.CinemaRed
+import com.moontv.app.ui.theme.CinemaRedDark
+import com.moontv.app.ui.theme.CinemaRedSoft
+import com.moontv.app.ui.theme.CinemaTeal
+import com.moontv.app.ui.theme.CinemaTealSoft
+import com.moontv.app.ui.theme.Hairline
+import com.moontv.app.ui.theme.HairlineStrong
+import com.moontv.app.ui.theme.InkPrimary
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.InkTertiary
+import com.moontv.app.ui.theme.SoftSurface
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
@@ -131,14 +138,12 @@ fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
             keyboard?.hide()
             focusManager.clearFocus()
         } else if (shouldFocus) {
-            delay(280)
+            delay(260)
             focusRequester.requestFocus()
         }
     }
 
     LaunchedEffect(state.submittedQuery, state.loading) {
-        // 新搜索开始时列表会被骨架屏替换；结果返回后必须主动回到顶部，
-        // 否则会停留在上一次搜索的滚动位置。
         if (!state.loading && state.allGroups.isNotEmpty()) gridState.scrollToItem(0)
     }
     LaunchedEffect(state.typeFilter, state.showAll) {
@@ -148,67 +153,82 @@ fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .moonBackground()
+            .appBackground()
             .statusBarsPadding()
             .imePadding()
-            .padding(horizontal = 20.dp)
     ) {
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "搜索",
-            style = MaterialTheme.typography.headlineLarge
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = "一次搜索，聚合多个片源",
-            style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary
-        )
-        Spacer(Modifier.height(16.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+        ) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "搜索",
+                style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = InkPrimary
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "一条搜索，聚合多个片源",
+                style = MaterialTheme.typography.bodySmall,
+                color = InkSecondary
+            )
+            Spacer(Modifier.height(14.dp))
 
-        SearchInput(
-            query = state.query,
-            onQueryChange = viewModel::onQueryChange,
-            onSubmit = {
-                viewModel.submit()
-                keyboard?.hide()
-                focusManager.clearFocus()
-            },
-            onClear = {
-                viewModel.clearQuery()
-                focusRequester.requestFocus()
-            },
-            focusRequester = focusRequester
-        )
-
-        if (!state.hasSearched) {
-            DiscoverContent(
-                history = history,
-                onSearchKeyword = {
-                    viewModel.searchKeyword(it)
+            SearchInput(
+                query = state.query,
+                onQueryChange = viewModel::onQueryChange,
+                onSubmit = {
+                    viewModel.submit()
                     keyboard?.hide()
                     focusManager.clearFocus()
                 },
-                onClearHistory = SearchHistory::clear
-            )
-        } else {
-            Spacer(Modifier.height(16.dp))
-            ResultsContent(
-                state = state,
-                gridState = gridState,
-                onOpenDetail = onOpenDetail,
-                onFilter = viewModel::setTypeFilter,
-                onToggleShowAll = viewModel::toggleShowAll,
-                onRetry = viewModel::retry,
                 onClear = {
                     viewModel.clearQuery()
                     focusRequester.requestFocus()
-                }
+                },
+                focusRequester = focusRequester
             )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+        ) {
+            if (!state.hasSearched) {
+                DiscoverContent(
+                    history = history,
+                    onSearchKeyword = {
+                        viewModel.searchKeyword(it)
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                    },
+                    onClearHistory = SearchHistory::clear,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp)
+                )
+            } else {
+                ResultsContent(
+                    state = state,
+                    gridState = gridState,
+                    onOpenDetail = onOpenDetail,
+                    onFilter = viewModel::setTypeFilter,
+                    onToggleShowAll = viewModel::toggleShowAll,
+                    onRetry = viewModel::retry,
+                    onClear = {
+                        viewModel.clearQuery()
+                        focusRequester.requestFocus()
+                    }
+                )
+            }
         }
     }
 }
-
 
 @Composable
 private fun SearchInput(
@@ -219,74 +239,105 @@ private fun SearchInput(
     focusRequester: FocusRequester
 ) {
     var focused by remember { mutableStateOf(false) }
-    val borderColor = if (focused) MoonViolet.copy(alpha = 0.85f) else GlassBorder
-    TextField(
-        value = query,
-        onValueChange = onQueryChange,
+    val shape = RoundedCornerShape(16.dp)
+    val canSubmit = query.isNotBlank()
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .focusRequester(focusRequester)
-            .onFocusChanged { focused = it.isFocused }
-            .border(1.dp, borderColor, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp)),
-        placeholder = {
-            Text(
-                text = "搜索电影、剧集、关键词",
-                style = MaterialTheme.typography.bodyMedium,
-                color = TextTertiary
+            .height(54.dp)
+            .clip(shape)
+            .background(CardSurface)
+            .border(
+                width = if (focused) 1.5.dp else 1.dp,
+                color = if (focused) CinemaRed else HairlineStrong,
+                shape = shape
             )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Rounded.Search,
-                contentDescription = null,
-                tint = if (focused) MoonVioletLight else TextTertiary,
-                modifier = Modifier.size(21.dp)
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = if (focused) CinemaRed else InkTertiary,
+            modifier = Modifier.size(21.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Box(
+            modifier = Modifier.weight(1f),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (query.isEmpty()) {
+                Text(
+                    text = "搜索电影、剧集、关键词",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+                    .onFocusChanged { focused = it.isFocused },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                    color = InkPrimary,
+                    fontWeight = FontWeight.Medium
+                ),
+                cursorBrush = SolidColor(CinemaRed),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmit() })
             )
-        },
-        trailingIcon = {
-            AnimatedVisibility(
-                visible = query.isNotEmpty(),
-                enter = fadeIn() + scaleIn(),
-                exit = fadeOut() + scaleOut()
+        }
+        AnimatedVisibility(
+            visible = query.isNotEmpty(),
+            enter = fadeIn() + scaleIn(),
+            exit = fadeOut() + scaleOut()
+        ) {
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(36.dp)
             ) {
-                IconButton(onClick = onClear) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.10f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "清除搜索",
-                            tint = TextSecondary,
-                            modifier = Modifier.size(15.dp)
-                        )
-                    }
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(SoftSurface),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "清除搜索",
+                        tint = InkSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
                 }
             }
-        },
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge,
-        shape = RoundedCornerShape(18.dp),
-        colors = TextFieldDefaults.colors(
-            focusedContainerColor = SpaceSurface,
-            unfocusedContainerColor = SpaceSurface,
-            disabledContainerColor = SpaceSurface,
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            cursorColor = MoonCyan,
-            focusedTextColor = TextPrimary,
-            unfocusedTextColor = TextPrimary,
-            focusedPlaceholderColor = TextTertiary,
-            unfocusedPlaceholderColor = TextTertiary
-        ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() })
-    )
+        }
+        Spacer(Modifier.width(4.dp))
+        Box(
+            modifier = Modifier
+                .height(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (canSubmit) CinemaRed else SoftSurface)
+                .clickable(
+                    enabled = canSubmit,
+                    role = Role.Button,
+                    onClick = onSubmit
+                )
+                .padding(horizontal = 14.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "搜索",
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = if (canSubmit) Color.White else InkTertiary
+            )
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -294,25 +345,25 @@ private fun SearchInput(
 private fun DiscoverContent(
     history: List<String>,
     onSearchKeyword: (String) -> Unit,
-    onClearHistory: () -> Unit
+    onClearHistory: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(bottom = 120.dp)
+            .padding(bottom = 24.dp)
     ) {
         if (history.isNotEmpty()) {
-            Spacer(Modifier.height(26.dp))
+            Spacer(Modifier.height(14.dp))
             SectionHeader(
                 title = "最近搜索",
                 action = "清空",
-                onAction = onClearHistory,
-                modifier = Modifier.padding(bottom = 12.dp)
+                onAction = onClearHistory
             )
-            androidx.compose.foundation.layout.FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(9.dp),
-                verticalArrangement = Arrangement.spacedBy(9.dp)
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 history.forEach { keyword ->
                     MoonChip(
@@ -322,93 +373,109 @@ private fun DiscoverContent(
                     )
                 }
             }
+            Spacer(Modifier.height(22.dp))
+        } else {
+            Spacer(Modifier.height(14.dp))
         }
 
-        Spacer(Modifier.height(26.dp))
         SectionHeader(
-            title = "大家都在搜",
-            subtitle = "点击关键词快速开始",
-            modifier = Modifier.padding(bottom = 12.dp)
+            title = "热门搜索",
+            subtitle = "点击关键词，快速聚合多线路结果"
         )
-        androidx.compose.foundation.layout.FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(9.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+        Spacer(Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             TrendingKeywords.items.forEachIndexed { index, keyword ->
                 MoonChip(
                     text = keyword,
                     icon = if (index < 4) Icons.Rounded.LocalFireDepartment else null,
+                    iconTint = if (index < 4) CinemaAmber else null,
                     onClick = { onSearchKeyword(keyword) }
                 )
             }
         }
 
-        Spacer(Modifier.height(30.dp))
-        GlowCard(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(20.dp)) {
+        Spacer(Modifier.height(22.dp))
+        AppCard(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MoonViolet.copy(alpha = 0.16f)),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CinemaRedSoft),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Movie,
                             contentDescription = null,
-                            tint = MoonVioletLight,
-                            modifier = Modifier.size(23.dp)
+                            tint = CinemaRed,
+                            modifier = Modifier.size(21.dp)
                         )
                     }
-                    Spacer(Modifier.width(13.dp))
+                    Spacer(Modifier.width(12.dp))
                     Column {
                         Text(
                             text = "搜索小贴士",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = TextPrimary
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = InkPrimary
                         )
                         Text(
-                            text = "片名、演员、关键词都可以搜索",
+                            text = "片名、演员、关键词都可以搜",
                             style = MaterialTheme.typography.bodySmall,
-                            color = TextTertiary
+                            color = InkSecondary
                         )
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                TipsRow("01", "多线路自动聚合", "同一影片的不同片源会合并展示")
-                TipsRow("02", "退出即清空", "搜索框内容不会写入本地存储")
-                TipsRow("03", "倍速优化", "保持原始画质，按倍速动态增加预缓冲，减少卡顿")
+                TipRow("01", "多线路自动聚合", "同一影片的不同片源会合并展示")
+                SoftDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    startInset = 34.dp
+                )
+                TipRow("02", "退出即清空", "搜索框内容不会写入本地存储")
+                SoftDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    startInset = 34.dp
+                )
+                TipRow("03", "倍速也流畅", "保持原始画质，按倍速动态增加预缓冲")
             }
         }
     }
 }
 
 @Composable
-private fun TipsRow(index: String, title: String, subtitle: String) {
-    Row(
-        modifier = Modifier.padding(vertical = 7.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        Text(
-            text = index,
-            style = MaterialTheme.typography.labelSmall.copy(
-                color = MoonCyan,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp
-            ),
-            modifier = Modifier.width(28.dp)
-        )
+private fun TipRow(index: String, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Box(
+            modifier = Modifier
+                .width(26.dp)
+                .height(22.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(SoftSurface),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = index,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.Bold
+                ),
+                color = CinemaRedDark
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         Column {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = InkPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = TextTertiary
+                color = InkSecondary
             )
         }
     }
@@ -416,7 +483,7 @@ private fun TipsRow(index: String, title: String, subtitle: String) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ColumnScope.ResultsContent(
+private fun ResultsContent(
     state: SearchUiState,
     gridState: LazyGridState,
     onOpenDetail: (MovieGroup) -> Unit,
@@ -425,154 +492,220 @@ private fun ColumnScope.ResultsContent(
     onRetry: () -> Unit,
     onClear: () -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "“${state.submittedQuery}”",
-                style = MaterialTheme.typography.titleMedium,
-                color = TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = if (state.loading) "正在聚合多条线路…" else "找到 ${state.displayedGroups.size} 个结果 · ${state.rawCount} 条线路数据",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary
-            )
-        }
-        if (state.loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
-                color = MoonCyan,
-                strokeWidth = 2.dp
-            )
-        }
-    }
+    Box(Modifier.fillMaxSize()) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            state = gridState,
+            contentPadding = PaddingValues(
+                top = 2.dp,
+                start = 20.dp,
+                end = 28.dp,
+                bottom = 20.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item(
+                span = { GridItemSpan(maxLineSpan) },
+                key = "results-header"
+            ) {
+                ResultsHeader(
+                    state = state,
+                    onFilter = onFilter,
+                    onToggleShowAll = onToggleShowAll
+                )
+            }
 
-    Spacer(Modifier.height(12.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        MoonChip(
-            text = "全部 ${state.baseCount}",
-            selected = state.typeFilter == TypeFilter.ALL,
-            onClick = { onFilter(TypeFilter.ALL) }
-        )
-        MoonChip(
-            text = "电影 ${state.movieCount}",
-            icon = Icons.Rounded.Movie,
-            selected = state.typeFilter == TypeFilter.MOVIE,
-            onClick = { onFilter(TypeFilter.MOVIE) }
-        )
-        MoonChip(
-            text = "剧集 ${state.seriesCount}",
-            icon = Icons.Rounded.Tv,
-            selected = state.typeFilter == TypeFilter.SERIES,
-            onClick = { onFilter(TypeFilter.SERIES) }
+            when {
+                state.loading -> items(
+                    count = 6,
+                    key = { "skeleton-$it" }
+                ) {
+                    SearchResultSkeleton()
+                }
+                state.error != null -> item(
+                    span = { GridItemSpan(maxLineSpan) },
+                    key = "results-error"
+                ) {
+                    EmptyState(
+                        icon = Icons.Rounded.ErrorOutline,
+                        title = "搜索失败",
+                        subtitle = state.error,
+                        action = {
+                            MoonButton(
+                                text = "重新搜索",
+                                onClick = onRetry,
+                                icon = Icons.Rounded.Search
+                            )
+                        }
+                    )
+                }
+                state.displayedGroups.isEmpty() -> {
+                    val onlyWeak = state.hasRelevantFilter && !state.showAll
+                    item(
+                        span = { GridItemSpan(maxLineSpan) },
+                        key = "results-empty"
+                    ) {
+                        EmptyState(
+                            icon = Icons.Rounded.SearchOff,
+                            title = if (onlyWeak) "没有找到高度相关的结果" else "没有找到相关影片",
+                            subtitle = if (onlyWeak) {
+                                "已隐藏 ${state.allGroups.size - state.relevantGroups.size} 个弱相关结果，可查看全部或更换关键词"
+                            } else {
+                                "换一个片名、演员或更短的关键词试试"
+                            },
+                            action = {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    if (onlyWeak) {
+                                        MoonButton(
+                                            text = "显示全部 ${state.allGroups.size} 条",
+                                            onClick = onToggleShowAll,
+                                            icon = null,
+                                            variant = MoonButtonVariant.SOFT
+                                        )
+                                        Spacer(Modifier.height(8.dp))
+                                    }
+                                    MoonButton(
+                                        text = "清空搜索",
+                                        onClick = onClear,
+                                        icon = Icons.Rounded.Close,
+                                        variant = if (onlyWeak) {
+                                            MoonButtonVariant.OUTLINE
+                                        } else {
+                                            MoonButtonVariant.PRIMARY
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
+                }
+                else -> items(state.displayedGroups, key = { it.key }) { group ->
+                    SearchResultCard(
+                        group = group,
+                        onClick = { onOpenDetail(group) }
+                    )
+                }
+            }
+        }
+
+        FastScrollBar(
+            gridState = gridState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .padding(vertical = 4.dp),
+            minItems = 22
         )
     }
+}
 
-    if (state.hasRelevantFilter) {
-        Spacer(Modifier.height(8.dp))
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ResultsHeader(
+    state: SearchUiState,
+    onFilter: (TypeFilter) -> Unit,
+    onToggleShowAll: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = if (state.showAll) {
-                    "正在显示全部 ${state.allGroups.size} 个结果"
-                } else {
-                    "已过滤 ${state.allGroups.size - state.relevantGroups.size} 个弱相关结果"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = TextTertiary,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = if (state.showAll) "仅看相关" else "显示全部",
-                style = MaterialTheme.typography.labelMedium,
-                color = MoonCyan,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(onClick = onToggleShowAll)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            )
-        }
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    when {
-        state.loading -> SkeletonGrid()
-        state.error != null -> EmptyState(
-            icon = Icons.Rounded.ErrorOutline,
-            title = "搜索失败",
-            subtitle = state.error,
-            modifier = Modifier.weight(1f),
-            action = {
-                MoonChip(text = "重新搜索", icon = Icons.Rounded.Search, onClick = onRetry)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "“${state.submittedQuery}”",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = InkPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (state.loading) {
+                        "正在聚合多条线路…"
+                    } else {
+                        "找到 ${state.displayedGroups.size} 个结果 · ${state.rawCount} 条线路数据"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = InkSecondary
+                )
             }
-        )
-        state.displayedGroups.isEmpty() -> {
-            val onlyWeak = state.hasRelevantFilter && !state.showAll
-            EmptyState(
-                icon = Icons.Rounded.SearchOff,
-                title = if (onlyWeak) "没有找到高度相关的结果" else "没有找到相关影片",
-                subtitle = if (onlyWeak) {
-                    "已过滤 ${state.allGroups.size - state.relevantGroups.size} 个弱相关结果，可查看全部或更换关键词"
-                } else {
-                    "换一个片名、演员或更短的关键词试试"
-                },
-                modifier = Modifier.weight(1f),
-                action = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (onlyWeak) {
-                            MoonChip(
-                                text = "显示全部 ${state.allGroups.size} 条",
-                                onClick = onToggleShowAll
-                            )
-                        }
-                        MoonChip(
-                            text = "清空搜索",
-                            icon = Icons.Rounded.Close,
-                            onClick = onClear
-                        )
-                    }
-                }
-            )
-        }
-        else -> {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    state = gridState,
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 130.dp, end = 36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(state.displayedGroups, key = { it.key }) { group ->
-                        SearchResultCard(
-                            group = group,
-                            onClick = { onOpenDetail(group) }
-                        )
-                    }
-                }
-                FastScrollBar(
-                    gridState = gridState,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .padding(top = 8.dp, bottom = 120.dp),
-                    minItems = 20
+            if (state.loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = CinemaRed,
+                    strokeWidth = 2.5.dp
                 )
             }
         }
+
+        Spacer(Modifier.height(11.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MoonChip(
+                text = "全部 ${state.baseCount}",
+                selected = state.typeFilter == TypeFilter.ALL,
+                onClick = { onFilter(TypeFilter.ALL) }
+            )
+            MoonChip(
+                text = "电影 ${state.movieCount}",
+                icon = Icons.Rounded.Movie,
+                selected = state.typeFilter == TypeFilter.MOVIE,
+                onClick = { onFilter(TypeFilter.MOVIE) }
+            )
+            MoonChip(
+                text = "剧集 ${state.seriesCount}",
+                icon = Icons.Rounded.Tv,
+                selected = state.typeFilter == TypeFilter.SERIES,
+                onClick = { onFilter(TypeFilter.SERIES) }
+            )
+        }
+
+        if (state.hasRelevantFilter) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CinemaAmberSoft)
+                    .padding(start = 12.dp, end = 4.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = CinemaAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (state.showAll) {
+                        "正在显示全部 ${state.allGroups.size} 个结果"
+                    } else {
+                        "已隐藏 ${state.allGroups.size - state.relevantGroups.size} 个弱相关结果"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = CinemaAmber,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (state.showAll) "仅看相关" else "显示全部",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = CinemaAmber,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onToggleShowAll)
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
     }
 }
 
@@ -580,100 +713,90 @@ private fun ColumnScope.ResultsContent(
 private fun SearchResultCard(group: MovieGroup, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by androidx.compose.animation.core.animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
         label = "poster-scale"
     )
+    val shape = RoundedCornerShape(18.dp)
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
-            .clip(RoundedCornerShape(20.dp))
-            .background(SpaceSurface)
+            .clip(shape)
+            .background(CardSurface)
+            .border(1.dp, Hairline, shape)
             .clickable(
                 interactionSource = interaction,
-                indication = null,                onClick = onClick
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
             )
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(0.68f)
+                .aspectRatio(0.72f)
         ) {
             PosterImage(
                 url = group.poster,
                 title = group.title,
                 modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(20.dp)
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.Transparent,
-                                SpaceBlack.copy(alpha = 0.30f),
-                                SpaceBlack.copy(alpha = 0.94f)
-                            )
-                        )
-                    )
+                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 InfoPill(
-                    text = group.year,
-                    color = Color.White,
-                    background = Color.Black.copy(alpha = 0.46f)
+                    text = group.year.ifBlank { "影视" },
+                    color = InkPrimary,
+                    background = Color.White.copy(alpha = 0.94f)
                 )
                 if (group.hasMultipleSources) {
                     InfoPill(
-                        text = "${group.sourceCount} 源",
-                        color = MoonCyan,
-                        background = Color.Black.copy(alpha = 0.55f)
+                        text = "${group.sourceCount} 个片源",
+                        color = CinemaTeal,
+                        background = Color.White.copy(alpha = 0.94f)
                     )
                 }
             }
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .padding(12.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    InfoPill(
-                        text = if (group.isSeries) "剧集" else "电影",
-                        color = if (group.isSeries) MoonVioletLight else MoonGold,
-                        background = Color.Black.copy(alpha = 0.36f)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = group.typeName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(7.dp))
-                Text(
-                    text = group.title,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = TextPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+        }
+
+        Column(
+            modifier = Modifier.padding(start = 11.dp, end = 11.dp, top = 10.dp, bottom = 11.dp)
+        ) {
+            Text(
+                text = group.title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = InkPrimary,
+                maxLines = 2,
+                minLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.heightIn(min = 38.dp)
+            )
+            Spacer(Modifier.height(7.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InfoPill(
+                    text = if (group.isSeries) "剧集" else "电影",
+                    color = if (group.isSeries) CinemaRedDark else CinemaTeal,
+                    background = if (group.isSeries) CinemaRedSoft else CinemaTealSoft
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (group.isSeries) "${group.episodeCount} 集" else "正片",
+                    text = if (group.isSeries) {
+                        "${group.episodeCount} 集 · ${group.typeName.ifBlank { "剧集" }}"
+                    } else {
+                        group.typeName.ifBlank { "电影" }
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = TextTertiary
+                    color = InkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
@@ -681,44 +804,45 @@ private fun SearchResultCard(group: MovieGroup, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SkeletonGrid() {
-    LazyVerticalGrid(
-        columns = GridCells.Fixed(2),
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 130.dp, end = 36.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
-        userScrollEnabled = false
+private fun SearchResultSkeleton() {
+    val cardShape = RoundedCornerShape(18.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(CardSurface)
+            .border(1.dp, Hairline, cardShape)
     ) {
-        items(6) {
-            Column {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.68f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color.White.copy(alpha = 0.045f))
-                        .shimmer()
-                )
-                Spacer(Modifier.height(9.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.72f)
-                        .height(12.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                )
-                Spacer(Modifier.height(6.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.42f)
-                        .height(9.dp)
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(Color.White.copy(alpha = 0.04f))
-                )
-            }
+        ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.72f)
+                .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+        )
+        Column(Modifier.padding(11.dp)) {
+            SkeletonLine(Modifier.fillMaxWidth(0.86f))
+            Spacer(Modifier.height(7.dp))
+            SkeletonLine(Modifier.fillMaxWidth(0.58f))
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.48f)
+                    .height(22.dp)
+                    .clip(CircleShape)
+                    .background(SoftSurface)
+                    .shimmer()
+            )
         }
     }
 }
 
-
+@Composable
+private fun SkeletonLine(modifier: Modifier = Modifier, height: Dp = 13.dp) {
+    Box(
+        modifier = modifier
+            .height(height)
+            .clip(RoundedCornerShape(6.dp))
+            .background(SoftSurface)
+            .shimmer()
+    )
+}

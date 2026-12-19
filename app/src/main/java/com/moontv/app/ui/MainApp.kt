@@ -2,31 +2,38 @@ package com.moontv.app.ui
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,11 +41,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -54,10 +61,12 @@ import com.moontv.app.ui.screens.DetailScreen
 import com.moontv.app.ui.screens.HomeScreen
 import com.moontv.app.ui.screens.SearchScreen
 import com.moontv.app.ui.screens.SettingsScreen
-import com.moontv.app.ui.theme.GlassBorder
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.SpaceSurface
-import com.moontv.app.ui.theme.TextSecondary
+import com.moontv.app.ui.theme.CardSurface
+import com.moontv.app.ui.theme.CinemaRedDark
+import com.moontv.app.ui.theme.CinemaRedSoft
+import com.moontv.app.ui.theme.Hairline
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.PageBackground
 
 object SearchIntents {
     private var pendingQuery: String? = null
@@ -126,31 +135,66 @@ fun MainApp(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF070A12))) {
+    val navigateToTopLevel: (String) -> Unit = { destination ->
+        if (destination != currentRoute) {
+            if (destination == "search") SearchIntents.requestFocus()
+            navController.navigate(destination) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
+
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        containerColor = PageBackground,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            AnimatedVisibility(
+                visible = showBottomBar && !keyboardVisible,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut()
+            ) {
+                MoonBottomBar(
+                    currentRoute = currentRoute,
+                    onSelect = navigateToTopLevel
+                )
+            }
+        }
+    ) { innerPadding ->
         NavHost(
             navController = navController,
             startDestination = "home",
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = innerPadding.calculateBottomPadding()),
             enterTransition = {
-                fadeIn(tween(220)) + slideInHorizontally(tween(260)) { it / 14 }
+                fadeIn(tween(200)) + slideInHorizontally(tween(240)) { it / 16 }
             },
-            exitTransition = { fadeOut(tween(150)) },
+            exitTransition = { fadeOut(tween(140)) },
             popEnterTransition = { fadeIn(tween(180)) },
             popExitTransition = {
-                fadeOut(tween(160)) + slideOutHorizontally(tween(220)) { it / 14 }
+                fadeOut(tween(150)) + slideOutHorizontally(tween(220)) { it / 16 }
             }
         ) {
             composable("home") {
                 HomeScreen(
                     onOpenSearch = {
                         SearchIntents.requestFocus()
-                        navController.navigate("search")
+                        navController.navigate("search") {
+                            launchSingleTop = true
+                        }
                     },
                     onSearchKeyword = { keyword ->
                         SearchIntents.search(keyword)
-                        navController.navigate("search")
+                        navController.navigate("search") {
+                            launchSingleTop = true
+                        }
                     },
-                    onOpenSettings = { navController.navigate("settings") },
+                    onOpenSettings = { navigateToTopLevel("settings") },
                     updateViewModel = updateViewModel
                 )
             }
@@ -186,26 +230,6 @@ fun MainApp(
                 }
             }
         }
-
-        if (showBottomBar && !keyboardVisible) {
-            MoonBottomBar(
-                currentRoute = currentRoute,
-                onSelect = { destination ->
-                    navController.navigate(destination) {
-                        popUpTo(navController.graph.findStartDestination().id) {
-                            saveState = true
-                        }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(bottom = 12.dp)
-            )
-        }
     }
 }
 
@@ -215,49 +239,53 @@ private fun MoonBottomBar(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    Column(
         modifier = modifier
-            .clip(RoundedCornerShape(30.dp))
-            .background(SpaceSurface.copy(alpha = 0.97f))
-            .border(1.dp, GlassBorder, RoundedCornerShape(30.dp))
-            .padding(6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .fillMaxWidth()
+            .background(CardSurface)
+            .navigationBarsPadding()
     ) {
-        topLevelDestinations.forEach { destination ->
-            val selected = currentRoute == destination.route
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        if (selected) {
-                            Brush.linearGradient(listOf(MoonViolet, Color(0xFF6D5DF6)))
-                        } else {
-                            Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                        }
+        HorizontalDivider(thickness = 1.dp, color = Hairline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            topLevelDestinations.forEach { destination ->
+                val selected = currentRoute == destination.route
+                val shape = RoundedCornerShape(14.dp)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp)
+                        .clip(shape)
+                        .background(if (selected) CinemaRedSoft else Color.Transparent)
+                        .clickable(
+                            role = Role.Tab,
+                            onClick = { onSelect(destination.route) }
+                        )
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = destination.icon,
+                        contentDescription = null,
+                        tint = if (selected) CinemaRedDark else InkSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
-                    .clickable { onSelect(destination.route) }
-                    .padding(horizontal = if (selected) 18.dp else 15.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                Icon(
-                    imageVector = destination.icon,
-                    contentDescription = destination.label,
-                    tint = if (selected) Color.White else TextSecondary,
-                    modifier = Modifier.size(20.dp)
-                )
-                if (selected) {
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = destination.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        ),
+                        color = if (selected) CinemaRedDark else InkSecondary
                     )
                 }
             }
         }
     }
 }
-

@@ -31,20 +31,27 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.moontv.app.ui.components.GlowCard
+import com.moontv.app.ui.components.AppCard
 import com.moontv.app.ui.components.MoonButton
-import com.moontv.app.ui.theme.MoonCyan
-import com.moontv.app.ui.theme.MoonViolet
-import com.moontv.app.ui.theme.MoonVioletLight
-import com.moontv.app.ui.theme.TextPrimary
-import com.moontv.app.ui.theme.TextSecondary
-import com.moontv.app.ui.theme.TextTertiary
+import com.moontv.app.ui.theme.CinemaAmber
+import com.moontv.app.ui.theme.CinemaAmberSoft
+import com.moontv.app.ui.theme.CinemaError
+import com.moontv.app.ui.theme.CinemaErrorSoft
+import com.moontv.app.ui.theme.CinemaRed
+import com.moontv.app.ui.theme.CinemaRedSoft
+import com.moontv.app.ui.theme.CinemaTeal
+import com.moontv.app.ui.theme.CinemaTealSoft
+import com.moontv.app.ui.theme.Hairline
+import com.moontv.app.ui.theme.InkPrimary
+import com.moontv.app.ui.theme.InkSecondary
+import com.moontv.app.ui.theme.SoftSurface
+import com.moontv.app.ui.theme.SoftSurfaceStrong
 
 @Composable
 fun UpdateDialogHost(
@@ -71,10 +78,11 @@ fun UpdateDialogHost(
             usePlatformDefaultWidth = false
         )
     ) {
-        GlowCard(
+        AppCard(
             modifier = Modifier
                 .fillMaxWidth(0.9f)
-                .padding(vertical = 16.dp)
+                .padding(vertical = 16.dp),
+            corner = 26.dp
         ) {
             Column(Modifier.padding(24.dp)) {
                 when (state) {
@@ -113,21 +121,23 @@ fun UpdateDialogHost(
 
 @Composable
 private fun UpdateIcon(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    tint: Color = MoonVioletLight
+    icon: ImageVector,
+    tint: Color = CinemaRed,
+    background: Color = CinemaRedSoft
 ) {
     Box(
         modifier = Modifier
-            .size(62.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(
-                    listOf(tint.copy(alpha = 0.26f), Color.Transparent)
-                )
-            ),
+            .size(56.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(background),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(30.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(28.dp)
+        )
     }
 }
 
@@ -135,15 +145,15 @@ private fun UpdateIcon(
 private fun DialogTitle(title: String, subtitle: String? = null) {
     Text(
         text = title,
-        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-        color = TextPrimary
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+        color = InkPrimary
     )
     if (subtitle != null) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(5.dp))
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = TextTertiary
+            color = InkSecondary
         )
     }
 }
@@ -155,11 +165,11 @@ private fun CheckingContent() {
         Spacer(Modifier.width(16.dp))
         Column {
             DialogTitle("正在检查更新")
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             CircularProgressIndicator(
                 modifier = Modifier.size(22.dp),
-                color = MoonCyan,
-                strokeWidth = 2.dp
+                color = CinemaRed,
+                strokeWidth = 2.5.dp
             )
         }
     }
@@ -172,30 +182,35 @@ private fun AvailableContent(
     onDismiss: () -> Unit,
     onUpdate: () -> Unit
 ) {
-    UpdateIcon(Icons.Rounded.CloudDownload)
+    UpdateIcon(Icons.Rounded.CloudDownload, CinemaAmber, CinemaAmberSoft)
     Spacer(Modifier.height(16.dp))
     DialogTitle("发现新版本 v$version", "修复问题并带来更好的播放体验")
     Spacer(Modifier.height(16.dp))
-    Text(
-        text = notes.ifBlank { "· 优化播放缓冲策略\n· 修复已知问题\n· 提升应用稳定性" },
-        style = MaterialTheme.typography.bodySmall,
-        color = TextSecondary,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(max = 210.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.04f))
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp)
-    )
-    Spacer(Modifier.height(20.dp))
+    AppCard(
+        modifier = Modifier.fillMaxWidth(),
+        corner = 14.dp,
+        background = SoftSurface,
+        borderColor = Hairline
+    ) {
+        Text(
+            text = notes.ifBlank { "· 优化播放缓冲策略\n· 修复已知问题\n· 提升应用稳定性" },
+            style = MaterialTheme.typography.bodySmall,
+            color = InkSecondary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 210.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp)
+        )
+    }
+    Spacer(Modifier.height(18.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = onDismiss) {
-            Text("稍后", color = TextTertiary)
+            Text("稍后", color = InkSecondary)
         }
         Spacer(Modifier.width(8.dp))
         MoonButton(
@@ -208,29 +223,33 @@ private fun AvailableContent(
 
 @Composable
 private fun DownloadingContent(version: String, progress: Float) {
-    UpdateIcon(Icons.Rounded.CloudDownload, MoonCyan)
+    UpdateIcon(Icons.Rounded.CloudDownload, CinemaTeal, CinemaTealSoft)
     Spacer(Modifier.height(16.dp))
     DialogTitle("正在下载 v$version", "下载完成后会自动调起安装器")
-    Spacer(Modifier.height(22.dp))
+    Spacer(Modifier.height(20.dp))
     LinearProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
         modifier = Modifier
             .fillMaxWidth()
             .height(8.dp)
             .clip(CircleShape),
-        color = MoonCyan,
-        trackColor = Color.White.copy(alpha = 0.08f)
+        color = CinemaRed,
+        trackColor = SoftSurfaceStrong
     )
-    Spacer(Modifier.height(12.dp))
+    Spacer(Modifier.height(11.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text("后台下载中，切到其他页面也不会中断", style = MaterialTheme.typography.bodySmall, color = TextTertiary)
+        Text(
+            text = "后台下载中，切换页面不会中断",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkSecondary
+        )
         Text(
             text = "${(progress * 100).toInt().coerceIn(0, 100)}%",
-            style = MaterialTheme.typography.labelLarge,
-            color = MoonCyan
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = CinemaRed
         )
     }
 }
@@ -242,7 +261,7 @@ private fun DownloadedContent(
     onDismiss: () -> Unit,
     onInstall: () -> Unit
 ) {
-    UpdateIcon(Icons.Rounded.CheckCircle, MoonCyan)
+    UpdateIcon(Icons.Rounded.CheckCircle, CinemaTeal, CinemaTealSoft)
     Spacer(Modifier.height(16.dp))
     DialogTitle("v$version 已下载完成", "点击“立即安装”调起系统安装器")
     if (message != null) {
@@ -250,16 +269,17 @@ private fun DownloadedContent(
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            color = MoonCyan
+            color = CinemaTeal
         )
     }
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(18.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = onDismiss) {
-            Text("稍后", color = TextTertiary)
+            Text("稍后", color = InkSecondary)
         }
         Spacer(Modifier.width(8.dp))
         MoonButton(
@@ -272,33 +292,41 @@ private fun DownloadedContent(
 
 @Composable
 private fun UpToDateContent(version: String, onDismiss: () -> Unit) {
-    UpdateIcon(Icons.Rounded.CheckCircle, MoonCyan)
+    UpdateIcon(Icons.Rounded.CheckCircle, CinemaTeal, CinemaTealSoft)
     Spacer(Modifier.height(16.dp))
     DialogTitle("已是最新版本", "当前版本 v$version，无需更新")
-    Spacer(Modifier.height(20.dp))
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        MoonButton(text = "知道了", onClick = onDismiss, icon = null)
+    Spacer(Modifier.height(18.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        MoonButton(
+            text = "知道了",
+            onClick = onDismiss,
+            icon = null
+        )
     }
 }
 
 @Composable
 private fun ErrorContent(message: String, onDismiss: () -> Unit, onRetry: () -> Unit) {
-    UpdateIcon(Icons.Rounded.ErrorOutline, com.moontv.app.ui.theme.MoonCoral)
+    UpdateIcon(Icons.Rounded.ErrorOutline, CinemaError, CinemaErrorSoft)
     Spacer(Modifier.height(16.dp))
     DialogTitle("更新失败")
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(9.dp))
     Text(
         text = message,
         style = MaterialTheme.typography.bodySmall,
-        color = TextSecondary
+        color = InkSecondary
     )
-    Spacer(Modifier.height(20.dp))
+    Spacer(Modifier.height(18.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
     ) {
         TextButton(onClick = onDismiss) {
-            Text("关闭", color = TextTertiary)
+            Text("关闭", color = InkSecondary)
         }
         Spacer(Modifier.width(8.dp))
         MoonButton(

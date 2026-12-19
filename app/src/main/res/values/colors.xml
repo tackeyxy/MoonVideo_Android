@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="space_black">#070A12</color>
-    <color name="space_surface">#101625</color>
-    <color name="moon_violet">#8B5CF6</color>
-    <color name="moon_cyan">#22D3EE</color>
-    <color name="moon_gold">#FBBF24</color>
-    <color name="text_primary">#F4F6FF</color>
-    <color name="text_secondary">#9AA6C3</color>
+    <color name="page_background">#F6F4EF</color>
+    <color name="card_surface">#FFFFFF</color>
+    <color name="cinema_red">#CD4335</color>
+    <color name="cinema_teal">#14786F</color>
+    <color name="cinema_amber">#A96506</color>
+    <color name="ink_primary">#1F2531</color>
+    <color name="ink_secondary">#505968</color>
     <color name="transparent">#00000000</color>
 </resources>
