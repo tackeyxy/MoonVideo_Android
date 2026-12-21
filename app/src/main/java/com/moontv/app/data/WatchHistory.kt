@@ -106,6 +106,7 @@ object WatchHistory {
     private const val LEGACY_PREFS_NAME = "moonwatch_history"
     private const val LEGACY_KEY_RECORDS = "records"
     private const val FILE_NAME = "watch_history.json"
+    private const val MAX_RECORDS = 48
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -149,7 +150,7 @@ object WatchHistory {
         val next = buildList {
             add(record.copy(updatedAt = System.currentTimeMillis()))
             addAll(current.filterNot { it.groupKey == record.groupKey })
-        }.take(12)
+        }.take(MAX_RECORDS)
         _records.value = next
         persist(next)
     }

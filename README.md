@@ -2,7 +2,7 @@
 
 Android 原生影视聚合客户端：豆瓣分类推荐首页、搜索影片、聚合多线路、选集播放、观看进度续播、Media3 播放优化与应用内更新。
 
-首页内置豆瓣电影 / 剧集 / 综艺 / 类型榜推荐，支持分类、地区筛选与“换一批”。点击任意推荐会复用聚合搜索自动匹配片源并进入详情，未匹配到时回退到搜索页。
+首页内置豆瓣电影 / 剧集 / 综艺 / 类型榜推荐，支持分类、地区筛选与 3×4 网格翻页；播放历史同样按 3×4 网格分页展示。点击任意推荐会复用聚合搜索自动匹配片源并进入详情，未匹配到时回退到搜索页。
 
 ## 技术栈
 
@@ -71,7 +71,7 @@ Set-Location C:\dev\MoonVideo_Android
 - `SearchClientTest`：Cookie/参数、5xx 重试、缺少口令提示、协程取消中断 OkHttp
 - `RecommendationClientTest`：豆瓣电影/剧集/综艺/类型榜参数、字段解析、5xx 重试、解析失败与协程取消
 - `RecommendationModelsTest`：推荐副标题解析、榜单映射、评分/徽标格式化、推荐与搜索结果匹配
-- `HomeViewModelTest`：筛选切换、分页“换一批”、缓存回退、错误恢复与推荐直达详情/回退搜索
+- `HomeViewModelTest`：筛选切换、上一页/下一页、空尾页与失败重试、缓存回退、推荐直达详情/回退搜索
 - `ModelSerializationTest`：详情快照与播放会话序列化、稳定线路解析、旧观看记录回退
 - `SmartBufferPolicyTest`：倍速/卡顿缓冲策略
 - `EpisodeOrderTest`：倒序选集真实索引映射

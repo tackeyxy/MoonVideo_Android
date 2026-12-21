@@ -46,7 +46,7 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `initial load uses default hot movie feed and exposes featured and rail`() = runTest(dispatcher) {
+    fun `initial load uses default hot movie feed and loads first grid page`() = runTest(dispatcher) {
         val queries = mutableListOf<Pair<RecommendationQuery, Boolean>>()
         val viewModel = HomeViewModel(
             loadPage = { query, forceRefresh ->
@@ -67,8 +67,8 @@ class HomeViewModelTest {
         val state = viewModel.state.value
         assertFalse(state.loading)
         assertEquals(3, state.items.size)
-        assertEquals("item-0-0", state.featured?.id)
-        assertEquals(listOf("item-0-1", "item-0-2"), state.moreItems.map { it.id })
+        assertEquals(0, state.pageIndex)
+        assertEquals("item-0-0", state.items.first().id)
         assertTrue(state.fromCache)
     }
 
@@ -115,81 +115,86 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun `loadNext requests next page when hasMore is true`() = runTest(dispatcher) {
-        val queries = mutableListOf<Pair<RecommendationQuery, Boolean>>()
+    fun `nextPage requests next page and previousPage returns to first page`() = runTest(dispatcher) {
+        val queries = mutableListOf<RecommendationQuery>()
         val viewModel = HomeViewModel(
-            loadPage = { query, forceRefresh ->
-                queries += query to forceRefresh
-                page(start = query.start, hasMore = query.start == 0, count = 2)
+            loadPage = { query, _ ->
+                queries += query
+                page(start = query.start, hasMore = query.start == 0, count = 3)
             },
             searchByTitle = { emptyList() },
             computeDispatcher = dispatcher
         )
         advanceUntilIdle()
 
-        viewModel.loadNext()
+        viewModel.nextPage()
         advanceUntilIdle()
 
-        assertEquals(12, queries.last().first.start)
-        assertFalse(queries.last().second)
-        assertEquals(12, viewModel.state.value.start)
+        assertEquals(12, queries.last().start)
+        assertEquals(1, viewModel.state.value.pageIndex)
         assertFalse(viewModel.state.value.hasMore)
-        assertEquals("item-12-0", viewModel.state.value.featured?.id)
+        assertEquals("item-12-0", viewModel.state.value.items.first().id)
+
+        viewModel.previousPage()
+        advanceUntilIdle()
+
+        assertEquals(0, queries.last().start)
+        assertEquals(0, viewModel.state.value.pageIndex)
+        assertEquals("item-0-0", viewModel.state.value.items.first().id)
     }
 
     @Test
-    fun `loadNext wraps last page back to first page`() = runTest(dispatcher) {
-        val queries = mutableListOf<Pair<RecommendationQuery, Boolean>>()
+    fun `nextPage is ignored when no more pages exist`() = runTest(dispatcher) {
+        val queries = mutableListOf<RecommendationQuery>()
         val viewModel = HomeViewModel(
-            loadPage = { query, forceRefresh ->
-                queries += query to forceRefresh
-                page(start = query.start, hasMore = query.start == 0, count = 2)
-            },
-            searchByTitle = { emptyList() },
-            computeDispatcher = dispatcher
-        )
-        advanceUntilIdle()
-        viewModel.loadNext()
-        advanceUntilIdle()
-
-        viewModel.loadNext()
-        advanceUntilIdle()
-
-        assertEquals(0, queries.last().first.start)
-        assertFalse(queries.last().second)
-        assertEquals(0, viewModel.state.value.start)
-    }
-
-    @Test
-    fun `loadNext force refreshes when only one page exists`() = runTest(dispatcher) {
-        val queries = mutableListOf<Pair<RecommendationQuery, Boolean>>()
-        val viewModel = HomeViewModel(
-            loadPage = { query, forceRefresh ->
-                queries += query to forceRefresh
-                page(start = 0, hasMore = false, count = 2)
+            loadPage = { query, _ ->
+                queries += query
+                page(start = query.start, hasMore = false, count = 2)
             },
             searchByTitle = { emptyList() },
             computeDispatcher = dispatcher
         )
         advanceUntilIdle()
 
-        viewModel.loadNext()
+        viewModel.nextPage()
         advanceUntilIdle()
 
-        assertEquals(0, queries.last().first.start)
-        assertTrue(queries.last().second)
+        assertEquals(1, queries.size)
+        assertEquals(0, viewModel.state.value.pageIndex)
     }
 
     @Test
-    fun `failed refresh keeps existing items and exposes inline error`() = runTest(dispatcher) {
+    fun `previousPage is ignored on first page`() = runTest(dispatcher) {
+        val queries = mutableListOf<RecommendationQuery>()
+        val viewModel = HomeViewModel(
+            loadPage = { query, _ ->
+                queries += query
+                page(start = query.start, count = 2)
+            },
+            searchByTitle = { emptyList() },
+            computeDispatcher = dispatcher
+        )
+        advanceUntilIdle()
+
+        viewModel.previousPage()
+        advanceUntilIdle()
+
+        assertEquals(1, queries.size)
+        assertEquals(0, viewModel.state.value.pageIndex)
+    }
+
+    @Test
+    fun `failed next page keeps items and retry loads failed page`() = runTest(dispatcher) {
         var calls = 0
+        val queries = mutableListOf<RecommendationQuery>()
         val viewModel = HomeViewModel(
             loadPage = { query, _ ->
                 calls += 1
-                if (calls == 1) {
-                    page(start = query.start, hasMore = true, count = 2)
-                } else {
-                    throw IllegalStateException("网络连接失败，请检查网络后重试")
+                queries += query
+                when (calls) {
+                    1 -> page(start = query.start, hasMore = true, count = 2)
+                    2 -> throw IllegalStateException("网络连接失败，请检查网络后重试")
+                    else -> page(start = query.start, hasMore = false, count = 2)
                 }
             },
             searchByTitle = { emptyList() },
@@ -198,13 +203,23 @@ class HomeViewModelTest {
         advanceUntilIdle()
         val initialItems = viewModel.state.value.items
 
-        viewModel.loadNext()
+        viewModel.nextPage()
         advanceUntilIdle()
 
-        val state = viewModel.state.value
+        var state = viewModel.state.value
         assertEquals(initialItems, state.items)
+        assertEquals(0, state.pageIndex)
         assertFalse(state.refreshing)
         assertEquals("网络连接失败，请检查网络后重试", state.error)
+
+        viewModel.retry()
+        advanceUntilIdle()
+
+        state = viewModel.state.value
+        assertEquals(12, queries.last().start)
+        assertEquals(1, state.pageIndex)
+        assertEquals("item-12-0", state.items.first().id)
+        assertNull(state.error)
     }
 
     @Test
@@ -223,11 +238,12 @@ class HomeViewModelTest {
         advanceUntilIdle()
         val initialItems = viewModel.state.value.items
 
-        viewModel.loadNext()
+        viewModel.nextPage()
         advanceUntilIdle()
 
         val state = viewModel.state.value
         assertEquals(initialItems, state.items)
+        assertEquals(0, state.pageIndex)
         assertFalse(state.hasMore)
         assertFalse(state.refreshing)
         assertNull(state.error)

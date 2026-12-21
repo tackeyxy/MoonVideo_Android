@@ -38,7 +38,7 @@ data class RecommendationUiState(
     val showType: ShowType = ShowType.ALL,
     val chartGenre: ChartGenre = ChartGenre.DRAMA,
     val items: List<RecommendationItem> = emptyList(),
-    val start: Int = 0,
+    val pageIndex: Int = 0,
     val total: Int = 0,
     val hasMore: Boolean = false,
     val loading: Boolean = false,
@@ -55,9 +55,6 @@ data class RecommendationUiState(
             RecommendationTab.SHOW -> RecommendationFeed.Show(showType)
             RecommendationTab.CHART -> RecommendationFeed.Chart(chartGenre)
         }
-
-    val featured: RecommendationItem? get() = items.firstOrNull()
-    val moreItems: List<RecommendationItem> get() = if (items.size > 1) items.drop(1) else emptyList()
 }
 
 class HomeViewModel internal constructor(
@@ -76,6 +73,7 @@ class HomeViewModel internal constructor(
 
     private var loadJob: Job? = null
     private var loadToken = 0
+    private var failedPage: Int? = null
     private var resolveJob: Job? = null
     private var failedResolveItem: RecommendationItem? = null
 
@@ -119,31 +117,55 @@ class HomeViewModel internal constructor(
         loadFresh()
     }
 
-    /** 换一批：优先加载下一页；已经到末尾时强制刷新回到第一页。 */
-    fun loadNext() {
+    fun nextPage() {
+        val snapshot = _state.value
+        if (snapshot.loading || snapshot.refreshing || !snapshot.hasMore) return
+        navigateToPage(snapshot.pageIndex + 1)
+    }
+
+    fun previousPage() {
+        val snapshot = _state.value
+        if (snapshot.loading || snapshot.refreshing || snapshot.pageIndex <= 0) return
+        navigateToPage(snapshot.pageIndex - 1)
+    }
+
+    fun retry() {
         val snapshot = _state.value
         if (snapshot.loading || snapshot.refreshing) return
-        val feed = snapshot.feed
-        val nextStart = if (snapshot.hasMore) {
-            snapshot.start + RECOMMENDATION_PAGE_SIZE
+        if (snapshot.items.isEmpty()) {
+            loadFresh()
         } else {
-            0
+            navigateToPage(failedPage ?: snapshot.pageIndex)
         }
-        val forceRefresh = nextStart == snapshot.start
+    }
+
+    private fun navigateToPage(targetPage: Int) {
+        if (targetPage < 0) return
+        val snapshot = _state.value
+        val feed = snapshot.feed
 
         loadJob?.cancel()
+        failedPage = null
         val token = ++loadToken
-        _state.update { it.copy(refreshing = true, error = null) }
+        _state.update { it.copy(refreshing = true, error = null, resolveError = null) }
         loadJob = viewModelScope.launch {
             try {
-                val page = loadPage(RecommendationQuery(feed, start = nextStart), forceRefresh)
+                val page = loadPage(
+                    RecommendationQuery(
+                        feed = feed,
+                        start = targetPage * RECOMMENDATION_PAGE_SIZE
+                    ),
+                    false
+                )
                 if (token != loadToken || _state.value.feed != feed) return@launch
-                if (page.items.isEmpty() && nextStart > 0) {
-                    // 类型榜接口没有 total，末尾空页时保留当前内容，下一次“换一批”回绕第一页。
+                if (page.items.isEmpty() && targetPage > 0) {
+                    // 类型榜接口没有 total：翻到空尾页时保留当前页并关闭下一页。
+                    val currentPage = _state.value.pageIndex
                     _state.update {
                         it.copy(
+                            loading = false,
                             refreshing = false,
-                            hasMore = false,
+                            hasMore = if (targetPage > currentPage) false else it.hasMore,
                             error = null
                         )
                     }
@@ -151,8 +173,8 @@ class HomeViewModel internal constructor(
                 }
                 _state.update {
                     it.copy(
+                        pageIndex = targetPage,
                         items = page.items,
-                        start = page.start,
                         total = page.total,
                         hasMore = page.hasMore,
                         loading = false,
@@ -165,31 +187,42 @@ class HomeViewModel internal constructor(
                 throw error
             } catch (error: Exception) {
                 if (token != loadToken || _state.value.feed != feed) return@launch
+                failedPage = targetPage
                 _state.update {
-                    it.copy(
-                        refreshing = false,
-                        error = error.message ?: "换一批失败，请稍后重试"
-                    )
+                    if (it.items.isEmpty()) {
+                        it.copy(
+                            pageIndex = 0,
+                            items = emptyList(),
+                            total = 0,
+                            hasMore = false,
+                            loading = false,
+                            refreshing = false,
+                            error = error.message ?: "推荐加载失败，请稍后重试",
+                            fromCache = false
+                        )
+                    } else {
+                        it.copy(
+                            loading = false,
+                            refreshing = false,
+                            error = error.message
+                                ?: "加载第 ${targetPage + 1} 页失败，请稍后重试"
+                        )
+                    }
                 }
             }
         }
     }
 
-    fun retry() {
-        val snapshot = _state.value
-        if (snapshot.loading || snapshot.refreshing) return
-        if (snapshot.items.isEmpty()) loadFresh() else loadNext()
-    }
-
     private fun loadFresh() {
         loadJob?.cancel()
+        failedPage = null
         failedResolveItem = null
         val token = ++loadToken
         val feed = _state.value.feed
         _state.update {
             it.copy(
+                pageIndex = 0,
                 items = emptyList(),
-                start = 0,
                 total = 0,
                 hasMore = false,
                 loading = true,
@@ -205,8 +238,8 @@ class HomeViewModel internal constructor(
                 if (token != loadToken || _state.value.feed != feed) return@launch
                 _state.update {
                     it.copy(
+                        pageIndex = 0,
                         items = page.items,
-                        start = page.start,
                         total = page.total,
                         hasMore = page.hasMore,
                         loading = false,
@@ -219,9 +252,13 @@ class HomeViewModel internal constructor(
                 throw error
             } catch (error: Exception) {
                 if (token != loadToken || _state.value.feed != feed) return@launch
+                failedPage = 0
                 _state.update {
                     it.copy(
+                        pageIndex = 0,
                         items = emptyList(),
+                        total = 0,
+                        hasMore = false,
                         loading = false,
                         refreshing = false,
                         error = error.message ?: "推荐加载失败，请稍后重试",

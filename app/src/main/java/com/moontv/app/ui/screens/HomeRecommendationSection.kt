@@ -7,25 +7,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FormatListNumbered
@@ -38,12 +33,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -57,6 +55,7 @@ import com.moontv.app.data.ChartGenre
 import com.moontv.app.data.MovieCategory
 import com.moontv.app.data.MovieGroup
 import com.moontv.app.data.MovieRegion
+import com.moontv.app.data.RECOMMENDATION_PAGE_SIZE
 import com.moontv.app.data.RecommendationItem
 import com.moontv.app.data.RecommendationTab
 import com.moontv.app.data.ShowType
@@ -81,7 +80,6 @@ import com.moontv.app.ui.theme.CinemaRedSoft
 import com.moontv.app.ui.theme.Hairline
 import com.moontv.app.ui.theme.InkPrimary
 import com.moontv.app.ui.theme.InkSecondary
-import com.moontv.app.ui.theme.InkTertiary
 import com.moontv.app.ui.theme.SoftSurface
 
 @Composable
@@ -89,9 +87,17 @@ fun HomeRecommendationSection(
     viewModel: HomeViewModel,
     onOpenDetail: (MovieGroup) -> Unit,
     onFallbackSearch: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPageChanged: () -> Unit = {}
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var previousPage by remember { mutableIntStateOf(state.pageIndex) }
+    LaunchedEffect(state.pageIndex) {
+        if (previousPage != state.pageIndex) {
+            previousPage = state.pageIndex
+            onPageChanged()
+        }
+    }
     val openItem: (RecommendationItem) -> Unit = { item ->
         viewModel.openRecommendation(item, onOpenDetail, onFallbackSearch)
     }
@@ -100,11 +106,7 @@ fun HomeRecommendationSection(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        RecommendationHeader(
-            refreshing = state.refreshing,
-            enabled = state.items.isNotEmpty() && !state.loading && !state.refreshing,
-            onRefresh = viewModel::loadNext
-        )
+        RecommendationHeader()
         Spacer(Modifier.height(11.dp))
         RecommendationTabs(
             selected = state.tab,
@@ -131,13 +133,6 @@ fun HomeRecommendationSection(
         }
 
         val refreshError = state.error
-        if (refreshError != null && state.items.isNotEmpty()) {
-            RefreshErrorBanner(
-                message = refreshError,
-                onRetry = viewModel::retry
-            )
-            Spacer(Modifier.height(10.dp))
-        }
 
         when {
             state.items.isEmpty() && (state.loading || state.refreshing) ->
@@ -155,6 +150,10 @@ fun HomeRecommendationSection(
             else ->
                 RecommendationContent(
                     state = state,
+                    error = refreshError,
+                    onRetry = viewModel::retry,
+                    onPrevious = viewModel::previousPage,
+                    onNext = viewModel::nextPage,
                     onOpen = openItem
                 )
         }
@@ -162,75 +161,27 @@ fun HomeRecommendationSection(
 }
 
 @Composable
-private fun RecommendationHeader(
-    refreshing: Boolean,
-    enabled: Boolean,
-    onRefresh: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Bottom
-    ) {
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = "豆瓣推荐",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = InkPrimary
-                )
-                Spacer(Modifier.width(8.dp))
-                InfoPill(
-                    text = "每日精选",
-                    color = CinemaRedDark,
-                    background = CinemaRedSoft
-                )
-            }
-            Spacer(Modifier.height(3.dp))
+private fun RecommendationHeader() {
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "热门、口碑与分类榜单，点选自动匹配片源",
-                style = MaterialTheme.typography.bodySmall,
-                color = InkSecondary
+                text = "豆瓣推荐",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                color = InkPrimary
+            )
+            Spacer(Modifier.width(8.dp))
+            InfoPill(
+                text = "每日精选",
+                color = CinemaRedDark,
+                background = CinemaRedSoft
             )
         }
-        Spacer(Modifier.width(8.dp))
-        val actionShape = CircleShape
-        Row(
-            modifier = Modifier
-                .clip(actionShape)
-                .background(
-                    CinemaRedSoft.copy(alpha = if (enabled || refreshing) 1f else 0.55f)
-                )
-                .border(1.dp, CinemaRed.copy(alpha = 0.16f), actionShape)
-                .clickable(
-                    enabled = enabled,
-                    role = Role.Button,
-                    onClick = onRefresh
-                )
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(13.dp),
-                    color = CinemaRedDark,
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = null,
-                    tint = if (enabled) CinemaRedDark else InkTertiary,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = if (refreshing) "加载中" else "换一批",
-                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                color = if (enabled || refreshing) CinemaRedDark else InkTertiary,
-                maxLines = 1
-            )
-        }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "热门、口碑与分类榜单，每页 12 部，点选自动匹配片源",
+            style = MaterialTheme.typography.bodySmall,
+            color = InkSecondary
+        )
     }
 }
 
@@ -373,205 +324,84 @@ private fun <T> FilterChipRow(
 @Composable
 private fun RecommendationContent(
     state: RecommendationUiState,
+    error: String?,
+    onRetry: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
     onOpen: (RecommendationItem) -> Unit
 ) {
-    val featured = state.featured ?: return
-    Column(Modifier.fillMaxWidth()) {
-        FeaturedRecommendationCard(
-            item = featured,
-            resolving = state.resolvingId == featured.stableKey,
-            onClick = { onOpen(featured) }
-        )
-        if (state.moreItems.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "更多精选",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                    color = InkPrimary
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "左右滑动浏览",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = InkTertiary,
-                    modifier = Modifier.weight(1f)
-                )
-                if (state.fromCache) {
-                    InfoPill(
-                        text = "最近缓存",
-                        color = CinemaAmber,
-                        background = CinemaAmberSoft
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(end = 4.dp)
-            ) {
-                items(state.moreItems, key = { it.stableKey }) { item ->
-                    RecommendationPosterCard(
-                        item = item,
-                        resolving = state.resolvingId == item.stableKey,
-                        onClick = { onOpen(item) }
-                    )
-                }
-            }
-        } else if (state.fromCache) {
-            Spacer(Modifier.height(8.dp))
-            InfoPill(
-                text = "网络不可用，展示最近缓存",
-                color = CinemaAmber,
-                background = CinemaAmberSoft
-            )
-        }
+    val items = state.items
+    if (items.isEmpty()) return
+    val totalPages = if (state.total > 0) {
+        ((state.total + RECOMMENDATION_PAGE_SIZE - 1) / RECOMMENDATION_PAGE_SIZE)
+            .coerceAtLeast(1)
+    } else {
+        null
     }
-}
+    val hasNext = state.hasMore &&
+        (totalPages == null || state.pageIndex + 1 < totalPages)
 
-@Composable
-private fun FeaturedRecommendationCard(
-    item: RecommendationItem,
-    resolving: Boolean,
-    onClick: () -> Unit
-) {
-    val shape = RoundedCornerShape(22.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        CardSurface,
-                        Color(0xFFFFF5EF),
-                        CardSurface
-                    )
-                )
-            )
-            .border(1.dp, Hairline, shape)
-            .clickable(
-                enabled = !resolving,
-                role = Role.Button,
-                onClick = onClick
-            )
-    ) {
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 34.dp, y = (-34).dp)
-                .size(112.dp)
-                .clip(CircleShape)
-                .background(CinemaRed.copy(alpha = 0.055f))
-        )
+    Column(Modifier.fillMaxWidth()) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .width(94.dp)
-                    .aspectRatio(0.68f)
-                    .clip(RoundedCornerShape(16.dp))
-            ) {
-                PosterImage(
-                    url = item.poster,
-                    title = item.title,
-                    modifier = Modifier.fillMaxSize(),
-                    shape = RoundedCornerShape(16.dp)
+            Text(
+                text = if (state.total > 0) {
+                    "共 ${state.total} 部 · 每页 $RECOMMENDATION_PAGE_SIZE 部"
+                } else {
+                    "每页 $RECOMMENDATION_PAGE_SIZE 部"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = InkSecondary,
+                modifier = Modifier.weight(1f)
+            )
+            if (state.fromCache) {
+                InfoPill(
+                    text = "最近缓存",
+                    color = CinemaAmber,
+                    background = CinemaAmberSoft
                 )
-                if (resolving) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color.White.copy(alpha = 0.72f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
-                            color = CinemaRed,
-                            strokeWidth = 2.5.dp
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items.chunked(3).forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    rowItems.forEach { item ->
+                        RecommendationPosterCard(
+                            item = item,
+                            resolving = state.resolvingId == item.stableKey,
+                            onClick = { onOpen(item) },
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                }
-            }
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                val hasPills = item.ratingText != null || item.badge != null
-                if (hasPills) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        item.ratingText?.let { RatingPill(text = it) }
-                        item.badge?.let { badge ->
-                            InfoPill(
-                                text = badge,
-                                color = CinemaRedDark,
-                                background = CinemaRedSoft
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 17.sp,
-                        lineHeight = 22.sp
-                    ),
-                    color = InkPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(5.dp))
-                Text(
-                    text = item.metaLine,
-                    style = MaterialTheme.typography.bodySmall.copy(lineHeight = 17.sp),
-                    color = InkSecondary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(9.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = if (resolving) "正在匹配片源…" else "查找片源",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = CinemaRedDark
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(CinemaRed),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (resolving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(13.dp),
-                                color = Color.White,
-                                strokeWidth = 1.8.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
+                    repeat(3 - rowItems.size) {
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }
+        }
+        if (error != null) {
+            Spacer(Modifier.height(12.dp))
+            RefreshErrorBanner(
+                message = error,
+                onRetry = onRetry
+            )
+        }
+        if (state.pageIndex > 0 || hasNext || (totalPages ?: 1) > 1) {
+            GridPager(
+                pageIndex = state.pageIndex,
+                totalPages = totalPages,
+                hasPrevious = state.pageIndex > 0,
+                hasNext = hasNext,
+                loading = state.refreshing,
+                onPrevious = onPrevious,
+                onNext = onNext
+            )
         }
     }
 }
@@ -580,17 +410,19 @@ private fun FeaturedRecommendationCard(
 private fun RecommendationPosterCard(
     item: RecommendationItem,
     resolving: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = Modifier
-            .width(116.dp)
+        modifier = modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(
                 enabled = !resolving,
                 role = Role.Button,
                 onClick = onClick
             )
+            // 底部留白避开整列的 16dp 圆角裁切，避免最后一行文字首字符被切掉。
+            .padding(bottom = 12.dp)
     ) {
         Box(
             modifier = Modifier
@@ -610,7 +442,7 @@ private fun RecommendationPosterCard(
                     text = rating,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(6.dp)
+                        .padding(5.dp)
                 )
             }
             item.badge?.let { badge ->
@@ -620,7 +452,7 @@ private fun RecommendationPosterCard(
                     background = Color.White.copy(alpha = 0.94f),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(6.dp)
+                        .padding(5.dp)
                 )
             }
             if (resolving) {
@@ -697,58 +529,34 @@ private fun RatingPill(
 
 @Composable
 private fun RecommendationSkeleton() {
-    val featuredShape = RoundedCornerShape(22.dp)
-    Column(Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(featuredShape)
-                .background(CardSurface)
-                .border(1.dp, Hairline, featuredShape)
-                .padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ShimmerBox(
-                modifier = Modifier
-                    .width(94.dp)
-                    .aspectRatio(0.68f)
-                    .clip(RoundedCornerShape(16.dp))
-            )
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    SkeletonBlock(Modifier.width(46.dp).height(22.dp))
-                    SkeletonBlock(Modifier.width(54.dp).height(22.dp))
-                }
-                Spacer(Modifier.height(16.dp))
-                SkeletonBlock(Modifier.fillMaxWidth(0.94f).height(16.dp))
-                Spacer(Modifier.height(8.dp))
-                SkeletonBlock(Modifier.fillMaxWidth(0.68f).height(16.dp))
-                Spacer(Modifier.height(14.dp))
-                SkeletonBlock(Modifier.fillMaxWidth(0.42f).height(14.dp))
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        SkeletonBlock(Modifier.width(66.dp).height(14.dp))
-        Spacer(Modifier.height(10.dp))
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            userScrollEnabled = false
-        ) {
-            items(count = 3) {
-                Column(Modifier.width(116.dp)) {
-                    ShimmerBox(
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(2) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                repeat(3) {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.68f)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth(0.92f).height(13.dp))
-                    Spacer(Modifier.height(5.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth(0.68f).height(13.dp))
-                    Spacer(Modifier.height(7.dp))
-                    SkeletonBlock(Modifier.fillMaxWidth(0.52f).height(11.dp))
+                            .weight(1f)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        ShimmerBox(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(0.68f)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                        Spacer(Modifier.height(7.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth(0.92f).height(13.dp))
+                        Spacer(Modifier.height(5.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth(0.68f).height(13.dp))
+                        Spacer(Modifier.height(7.dp))
+                        SkeletonBlock(Modifier.fillMaxWidth(0.52f).height(11.dp))
+                    }
                 }
             }
         }
@@ -888,7 +696,7 @@ private fun RefreshErrorBanner(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "换一批失败：$message",
+            text = "翻页失败：$message",
             style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
             color = CinemaAmber,
             maxLines = 2,

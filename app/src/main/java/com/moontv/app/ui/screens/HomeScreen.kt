@@ -6,10 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,15 +18,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -35,13 +31,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,10 +61,8 @@ import com.moontv.app.data.WatchHistory
 import com.moontv.app.data.WatchRecord
 import com.moontv.app.data.toPlaybackPayload
 import com.moontv.app.ui.HomeViewModel
-import com.moontv.app.ui.TrendingKeywords
 import com.moontv.app.ui.UpdateState
 import com.moontv.app.ui.UpdateViewModel
-import com.moontv.app.ui.components.MoonChip
 import com.moontv.app.ui.components.MoonLogo
 import com.moontv.app.ui.components.PosterImage
 import com.moontv.app.ui.components.SectionHeader
@@ -74,8 +77,11 @@ import com.moontv.app.ui.theme.InkPrimary
 import com.moontv.app.ui.theme.InkSecondary
 import com.moontv.app.ui.theme.SoftSurface
 import com.moontv.app.util.formatDuration
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
+private const val HOME_GRID_PAGE_SIZE = 12
+
 @Composable
 fun HomeScreen(
     onOpenSearch: () -> Unit,
@@ -86,17 +92,63 @@ fun HomeScreen(
 ) {
     val context = LocalContext.current
     val homeViewModel: HomeViewModel = viewModel()
+    val homeScrollState = rememberScrollState()
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val pageScrollOffsetPx = with(density) { 32.dp.roundToPx() }
+    var historyHeaderTopPx by remember { mutableIntStateOf(0) }
+    var recommendationTopPx by remember { mutableIntStateOf(0) }
     val records by WatchHistory.records.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val visibleRecords = records.filter {
         !it.completed && it.episodes.isNotEmpty() && it.positionMs > 0L
+    }
+    val historyPageCount =
+        ((visibleRecords.size + HOME_GRID_PAGE_SIZE - 1) / HOME_GRID_PAGE_SIZE)
+            .coerceAtLeast(1)
+    var historyPage by rememberSaveable { mutableIntStateOf(0) }
+    val safeHistoryPage = historyPage.coerceIn(0, historyPageCount - 1)
+    LaunchedEffect(historyPageCount) {
+        if (historyPage != safeHistoryPage) historyPage = safeHistoryPage
+    }
+    val pagedHistory = visibleRecords
+        .drop(safeHistoryPage * HOME_GRID_PAGE_SIZE)
+        .take(HOME_GRID_PAGE_SIZE)
+    val openHistoryRecord: (WatchRecord) -> Unit = { record ->
+        val group = GroupSnapshotStore.find(context, record.groupKey)
+        val payload = if (group != null) {
+            val variantIndex = record.resolveVariantIndex(group)
+            val variant = group.variants[variantIndex]
+            group.toPlaybackPayload(
+                variantIndex = variantIndex,
+                episodeIndex = record.episodeIndex.coerceIn(
+                    0,
+                    (variant.episodes.size - 1).coerceAtLeast(0)
+                ),
+                startPositionMs = if (record.completed) 0L else record.positionMs
+            )
+        } else {
+            record.toPlaybackPayload()
+        }
+        PlaybackSession.start(context, payload)
+    }
+    val changeHistoryPage: (Int) -> Unit = { requested ->
+        val target = requested.coerceIn(0, historyPageCount - 1)
+        if (target != safeHistoryPage) {
+            historyPage = target
+            coroutineScope.launch {
+                homeScrollState.animateScrollTo(
+                    (historyHeaderTopPx - pageScrollOffsetPx).coerceAtLeast(0)
+                )
+            }
+        }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .appBackground()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(homeScrollState)
             .statusBarsPadding()
             .padding(horizontal = 20.dp)
     ) {
@@ -114,37 +166,48 @@ fun HomeScreen(
         if (visibleRecords.isNotEmpty()) {
             Spacer(Modifier.height(28.dp))
             SectionHeader(
-                title = "继续观看",
+                title = "播放历史",
                 subtitle = "从上次停下的地方接着看",
-                modifier = Modifier.padding(bottom = 12.dp)
+                modifier = Modifier
+                    .onGloballyPositioned { coordinates ->
+                        historyHeaderTopPx =
+                            coordinates.positionInRoot().y.roundToInt() + homeScrollState.value
+                    }
+                    .padding(bottom = 12.dp)
             )
-            LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 4.dp)
-            ) {
-                items(visibleRecords, key = { it.groupKey }) { record ->
-                    ContinueWatchingCard(
-                        record = record,
-                        onClick = {
-                            val group = GroupSnapshotStore.find(context, record.groupKey)
-                            val payload = if (group != null) {
-                                val variantIndex = record.resolveVariantIndex(group)
-                                val variant = group.variants[variantIndex]
-                                group.toPlaybackPayload(
-                                    variantIndex = variantIndex,
-                                    episodeIndex = record.episodeIndex.coerceIn(
-                                        0,
-                                        (variant.episodes.size - 1).coerceAtLeast(0)
-                                    ),
-                                    startPositionMs = if (record.completed) 0L else record.positionMs
-                                )
-                            } else {
-                                record.toPlaybackPayload()
-                            }
-                            PlaybackSession.start(context, payload)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                pagedHistory.chunked(3).forEach { rowRecords ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        rowRecords.forEach { record ->
+                            HistoryGridCard(
+                                record = record,
+                                onClick = { openHistoryRecord(record) },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    )
+                        repeat(3 - rowRecords.size) {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
                 }
+            }
+            if (historyPageCount > 1) {
+                GridPager(
+                    pageIndex = safeHistoryPage,
+                    totalPages = historyPageCount,
+                    hasPrevious = safeHistoryPage > 0,
+                    hasNext = safeHistoryPage + 1 < historyPageCount,
+                    loading = false,
+                    onPrevious = {
+                        changeHistoryPage(safeHistoryPage - 1)
+                    },
+                    onNext = {
+                        changeHistoryPage(safeHistoryPage + 1)
+                    }
+                )
             }
         }
 
@@ -152,28 +215,19 @@ fun HomeScreen(
         HomeRecommendationSection(
             viewModel = homeViewModel,
             onOpenDetail = onOpenDetail,
-            onFallbackSearch = onSearchKeyword
-        )
-
-        Spacer(Modifier.height(28.dp))
-        SectionHeader(
-            title = "热门搜索",
-            subtitle = "点一下，直接查看多源聚合结果",
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TrendingKeywords.items.forEachIndexed { index, keyword ->
-                MoonChip(
-                    text = keyword,
-                    icon = if (index < 4) Icons.Rounded.LocalFireDepartment else null,
-                    iconTint = if (index < 4) CinemaAmber else null,
-                    onClick = { onSearchKeyword(keyword) }
-                )
+            onFallbackSearch = onSearchKeyword,
+            modifier = Modifier.onGloballyPositioned { coordinates ->
+                recommendationTopPx =
+                    coordinates.positionInRoot().y.roundToInt() + homeScrollState.value
+            },
+            onPageChanged = {
+                coroutineScope.launch {
+                    homeScrollState.animateScrollTo(
+                        (recommendationTopPx - pageScrollOffsetPx).coerceAtLeast(0)
+                    )
+                }
             }
-        }
+        )
 
         Spacer(Modifier.height(28.dp))
     }
@@ -356,81 +410,73 @@ private fun SearchHero(onOpenSearch: () -> Unit) {
 }
 
 @Composable
-private fun ContinueWatchingCard(record: WatchRecord, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
+private fun HistoryGridCard(
+    record: WatchRecord,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val progress = record.progress.coerceIn(0f, 1f)
-    Row(
-        modifier = Modifier
-            .width(304.dp)
-            .clip(shape)
-            .background(CardSurface)
-            .border(1.dp, Hairline, shape)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(bottom = 12.dp)
     ) {
-        PosterImage(
-            url = record.poster,
-            title = record.title,
+        Box(
             modifier = Modifier
-                .width(62.dp)
-                .height(86.dp),
-            shape = RoundedCornerShape(12.dp)
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .height(86.dp)
+                .fillMaxWidth()
+                .aspectRatio(0.68f)
+                .clip(RoundedCornerShape(16.dp))
+                .border(1.dp, Hairline, RoundedCornerShape(16.dp))
         ) {
-            Text(
-                text = record.title,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontWeight = FontWeight.Bold,
-                    lineHeight = 18.sp
-                ),
-                color = InkPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+            PosterImage(
+                url = record.poster,
+                title = record.title,
+                modifier = Modifier.fillMaxSize(),
+                shape = RoundedCornerShape(16.dp)
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "${record.episodeLabel} · 看到 ${formatDuration(record.positionMs)}",
-                style = MaterialTheme.typography.labelSmall,
-                color = InkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.weight(1f))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(SoftSurface)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progress.coerceAtLeast(0.03f))
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(CinemaRed)
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "继续",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = CinemaRedDark
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = CinemaRed,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
         }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(SoftSurface)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(progress.coerceAtLeast(0.03f))
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(CinemaRed)
+            )
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = record.title,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                lineHeight = 17.sp
+            ),
+            color = InkPrimary,
+            maxLines = 2,
+            minLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = "${record.episodeLabel} · ${formatDuration(record.positionMs)}",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 10.sp,
+                lineHeight = 14.sp
+            ),
+            color = InkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 2.dp)
+        )
     }
 }
