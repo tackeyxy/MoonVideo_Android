@@ -81,8 +81,8 @@ android {
         applicationId = "com.moontv.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.1.0"
+        versionCode = 8
+        versionName = "1.2.0"
 
         vectorDrawables.useSupportLibrary = true
 
