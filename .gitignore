@@ -16,6 +16,9 @@
 /moonvideo.properties
 /release/
 
+# 本地导出的 Postman 集合可能包含 Cookie，不纳入仓库
+/*.postman_collection.json
+
 /.kotlin/
 /androidx/
 

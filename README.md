@@ -1,6 +1,8 @@
 # MoonVideo（月光影视）
 
-Android 原生影视聚合客户端：搜索影片、聚合多线路、选集播放、观看进度续播、Media3 播放优化与应用内更新。
+Android 原生影视聚合客户端：豆瓣分类推荐首页、搜索影片、聚合多线路、选集播放、观看进度续播、Media3 播放优化与应用内更新。
+
+首页内置豆瓣电影 / 剧集 / 综艺 / 类型榜推荐，支持分类、地区筛选与“换一批”。点击任意推荐会复用聚合搜索自动匹配片源并进入详情，未匹配到时回退到搜索页。
 
 ## 技术栈
 
@@ -15,9 +17,9 @@ Android 原生影视聚合客户端：搜索影片、聚合多线路、选集播
 app/src/main/java/com/moontv/app/
 ├── MainActivity.kt / PlayerActivity.kt      # 主界面与独立播放页
 ├── UpdateDownloadService.kt                 # 更新包前台下载服务
-├── data/                                    # 网络、搜索、播放、缓存、历史、更新
+├── data/                                    # 网络、搜索、豆瓣推荐、播放、缓存、历史、更新
 ├── ui/                                      # ViewModel、导航、播放器与通用组件
-│   ├── screens/                             # 首页 / 搜索 / 详情 / 设置
+│   ├── screens/                             # 首页推荐 / 搜索 / 详情 / 设置
 │   └── theme/                               # 浅色影院主题
 └── util/                                    # 选集顺序、格式化、原子文件写入
 ```
@@ -67,6 +69,9 @@ Set-Location C:\dev\MoonVideo_Android
 
 - `GroupingTest`：多线路聚合、相关性评分、单集剧集识别、年份格式归一化、筛选状态
 - `SearchClientTest`：Cookie/参数、5xx 重试、缺少口令提示、协程取消中断 OkHttp
+- `RecommendationClientTest`：豆瓣电影/剧集/综艺/类型榜参数、字段解析、5xx 重试、解析失败与协程取消
+- `RecommendationModelsTest`：推荐副标题解析、榜单映射、评分/徽标格式化、推荐与搜索结果匹配
+- `HomeViewModelTest`：筛选切换、分页“换一批”、缓存回退、错误恢复与推荐直达详情/回退搜索
 - `ModelSerializationTest`：详情快照与播放会话序列化、稳定线路解析、旧观看记录回退
 - `SmartBufferPolicyTest`：倍速/卡顿缓冲策略
 - `EpisodeOrderTest`：倒序选集真实索引映射

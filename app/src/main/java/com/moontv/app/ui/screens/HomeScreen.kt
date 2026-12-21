@@ -48,11 +48,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.moontv.app.data.GroupSnapshotStore
+import com.moontv.app.data.MovieGroup
 import com.moontv.app.data.PlaybackSession
 import com.moontv.app.data.WatchHistory
 import com.moontv.app.data.WatchRecord
 import com.moontv.app.data.toPlaybackPayload
+import com.moontv.app.ui.HomeViewModel
 import com.moontv.app.ui.TrendingKeywords
 import com.moontv.app.ui.UpdateState
 import com.moontv.app.ui.UpdateViewModel
@@ -78,9 +81,11 @@ fun HomeScreen(
     onOpenSearch: () -> Unit,
     onSearchKeyword: (String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenDetail: (MovieGroup) -> Unit,
     updateViewModel: UpdateViewModel
 ) {
     val context = LocalContext.current
+    val homeViewModel: HomeViewModel = viewModel()
     val records by WatchHistory.records.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val visibleRecords = records.filter {
@@ -142,6 +147,13 @@ fun HomeScreen(
                 }
             }
         }
+
+        Spacer(Modifier.height(28.dp))
+        HomeRecommendationSection(
+            viewModel = homeViewModel,
+            onOpenDetail = onOpenDetail,
+            onFallbackSearch = onSearchKeyword
+        )
 
         Spacer(Modifier.height(28.dp))
         SectionHeader(

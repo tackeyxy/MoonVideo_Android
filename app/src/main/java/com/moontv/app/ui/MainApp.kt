@@ -147,6 +147,10 @@ fun MainApp(
             }
         }
     }
+    val openDetail: (MovieGroup) -> Unit = { group ->
+        DetailSession.save(context, group)
+        navController.navigate("detail/${Uri.encode(group.key)}")
+    }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -195,15 +199,13 @@ fun MainApp(
                         }
                     },
                     onOpenSettings = { navigateToTopLevel("settings") },
+                    onOpenDetail = openDetail,
                     updateViewModel = updateViewModel
                 )
             }
             composable("search") {
                 SearchScreen(
-                    onOpenDetail = { group ->
-                        DetailSession.save(context, group)
-                        navController.navigate("detail/${Uri.encode(group.key)}")
-                    }
+                    onOpenDetail = openDetail
                 )
             }
             composable("settings") {

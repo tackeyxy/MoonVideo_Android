@@ -19,6 +19,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.moontv.app.data.RecommendationRepository
 import com.moontv.app.data.SearchHistory
 import com.moontv.app.data.SearchRepository
 import com.moontv.app.ui.MainApp
@@ -95,6 +96,7 @@ class MainActivity : ComponentActivity() {
             // 搜索框、结果与历史仅驻留内存：退出应用时主动清空，避免下次启动残留。
             SearchHistory.clear()
             SearchRepository.clearMemoryCache()
+            RecommendationRepository.clearMemoryCache()
         }
         super.onDestroy()
     }

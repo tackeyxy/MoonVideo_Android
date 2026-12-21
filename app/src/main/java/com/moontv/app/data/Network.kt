@@ -10,6 +10,10 @@ object Network {
             "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/95.0.4638.74 " +
             "Mobile Safari/537.36"
 
+    const val BROWSER_USER_AGENT =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+
     val apiBaseUrl: String get() = BuildConfig.API_BASE.trim().trimEnd('/')
     val apiReferer: String get() = "$apiBaseUrl/"
 
@@ -63,6 +67,13 @@ object Network {
         .connectionPool(okhttp3.ConnectionPool(8, 5, TimeUnit.MINUTES))
         .build()
 
+    /** 豆瓣推荐接口无需口令，单独缩短超时，避免首页推荐长时间等待。 */
+    val recommendation: OkHttpClient = api.newBuilder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .callTimeout(25, TimeUnit.SECONDS)
+        .build()
+
     val image: OkHttpClient = api.newBuilder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
@@ -72,14 +83,15 @@ object Network {
             val host = request.url.host
             val referer = when {
                 host.contains("dytt") -> apiReferer
+                host.contains("doubanio.com") -> "https://movie.douban.com/"
                 else -> null
             }
-            val next = if (referer != null) {
-                request.newBuilder().header("Referer", referer).build()
-            } else {
-                request
+            val builder = request.newBuilder()
+            if (referer != null) builder.header("Referer", referer)
+            if (host.contains("doubanio.com")) {
+                builder.header("User-Agent", BROWSER_USER_AGENT)
             }
-            chain.proceed(next)
+            chain.proceed(builder.build())
         }
         .build()
 }
