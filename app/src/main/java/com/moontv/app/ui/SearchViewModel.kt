@@ -3,10 +3,12 @@ package com.moontv.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.moontv.app.data.MovieGroup
+import com.moontv.app.data.MovieResult
 import com.moontv.app.data.SearchHistory
 import com.moontv.app.data.SearchRepository
 import com.moontv.app.data.buildMovieGroups
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,8 @@ enum class TypeFilter {
     ALL, MOVIE, SERIES
 }
 
+internal const val SEARCH_RESULT_BATCH_SIZE = 20
+
 data class SearchUiState(
     val query: String = "",
     val submittedQuery: String = "",
@@ -28,7 +32,8 @@ data class SearchUiState(
     val error: String? = null,
     val typeFilter: TypeFilter = TypeFilter.ALL,
     val showAll: Boolean = false,
-    val rawCount: Int = 0
+    val rawCount: Int = 0,
+    val loadedCount: Int = SEARCH_RESULT_BATCH_SIZE
 ) {
     val relevantGroups: List<MovieGroup> = allGroups.filter { it.score > 0 }
     // 即使没有任何标题/简介命中，也要进入“已过滤”状态，让用户可以选择“显示全部”，
@@ -43,13 +48,22 @@ data class SearchUiState(
         TypeFilter.MOVIE -> baseGroups.filterNot { it.isSeries }
         TypeFilter.SERIES -> baseGroups.filter { it.isSeries }
     }
+    val visibleGroups: List<MovieGroup> = displayedGroups.take(
+        loadedCount.coerceAtLeast(SEARCH_RESULT_BATCH_SIZE)
+    )
+    val hasMore: Boolean = visibleGroups.size < displayedGroups.size
 
     val movieCount: Int = baseGroups.count { !it.isSeries }
     val seriesCount: Int = baseGroups.count { it.isSeries }
     val hasSearched: Boolean = submittedQuery.isNotBlank()
 }
 
-class SearchViewModel : ViewModel() {
+class SearchViewModel internal constructor(
+    private val search: suspend (String) -> List<MovieResult>,
+    private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default
+) : ViewModel() {
+    constructor() : this(SearchRepository::search, Dispatchers.Default)
+
     private val _state = MutableStateFlow(SearchUiState())
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
@@ -73,13 +87,14 @@ class SearchViewModel : ViewModel() {
                 allGroups = emptyList(),
                 typeFilter = TypeFilter.ALL,
                 showAll = false,
-                rawCount = 0
+                rawCount = 0,
+                loadedCount = SEARCH_RESULT_BATCH_SIZE
             )
         }
         searchJob = viewModelScope.launch {
             try {
-                val raw = SearchRepository.search(normalized)
-                val groups = withContext(Dispatchers.Default) {
+                val raw = search(normalized)
+                val groups = withContext(computeDispatcher) {
                     buildMovieGroups(raw, normalized)
                 }
                 if (_state.value.submittedQuery != normalized) return@launch
@@ -117,11 +132,35 @@ class SearchViewModel : ViewModel() {
     }
 
     fun setTypeFilter(filter: TypeFilter) {
-        _state.update { it.copy(typeFilter = filter) }
+        _state.update {
+            it.copy(
+                typeFilter = filter,
+                loadedCount = SEARCH_RESULT_BATCH_SIZE
+            )
+        }
     }
 
     fun toggleShowAll() {
-        _state.update { it.copy(showAll = !it.showAll, typeFilter = TypeFilter.ALL) }
+        _state.update {
+            it.copy(
+                showAll = !it.showAll,
+                typeFilter = TypeFilter.ALL,
+                loadedCount = SEARCH_RESULT_BATCH_SIZE
+            )
+        }
+    }
+
+    fun loadMore() {
+        _state.update { state ->
+            if (state.loading || !state.hasMore) {
+                state
+            } else {
+                state.copy(
+                    loadedCount = (state.loadedCount + SEARCH_RESULT_BATCH_SIZE)
+                        .coerceAtMost(state.displayedGroups.size)
+                )
+            }
+        }
     }
 
     fun retry() {

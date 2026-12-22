@@ -8,7 +8,7 @@
 HomeScreen / HomeViewModel
   ├─ RecommendationRepository / RecommendationClient
   │    └─ 豆瓣 recent_hot(movie/tv) / chart/top_list
-  │         └─ 内存 LRU（5 分钟）+ 分类 / 地区 / 类型 / 分页
+  │         └─ 内存 LRU（5 分钟）+ 分类 / 地区 / 类型 / 上滑追加
   └─ 点击推荐：SearchRepository.search(title) → selectRecommendationMatch
        ├─ 命中：GroupSnapshotStore → detail/{groupKey}
        └─ 未命中或失败：回退搜索页 / 推荐内重试
@@ -53,6 +53,7 @@ DetailScreen / DetailViewModel
 - 分组 key：`标准化片名 | 四位年份 | tv/movie`；`normalizeTitle` 去掉空白与标点并转小写，年份统一取四位数字。
 - 单集结果优先按 `typeName/category` 识别剧集（电视剧、短剧、动漫、综艺等），避免与多集线路拆组。
 - 线路按集数降序、sourceName 排序并去重；相关性评分优先标题精确/前缀/包含，其次匹配简介、类型和年份。
+- `SearchViewModel` 将聚合结果按每批 20 条渐进展示：`visibleGroups` 只暴露 `loadedCount` 范围内的结果，搜索网格上滑接近底部时自动追加；切换类型筛选、仅看相关、显示全部或发起新搜索都会重置到首批。
 
 ## 4. 首页推荐
 
@@ -67,8 +68,8 @@ DetailScreen / DetailViewModel
 `RecommendationRepository`：
 
 - 内存 LRU 最多 24 个查询结果，5 分钟 TTL；同一筛选条件网络失败时回退旧缓存并标记 `fromCache`。
-- `HomeViewModel` 维护当前标签页、电影双维筛选、剧集/综艺/类型筛选与分页状态。
-- 每页 12 条以 3 列 × 4 行网格展示，底部提供“上一页 / 下一页”和页码；首批或切换筛选显示骨架屏，翻页期间保留旧内容并禁用翻页按钮，成功后回到推荐区顶部；空尾页保留当前页并关闭下一页，翻页失败在网格底部显示内联重试。
+- `HomeViewModel` 维护当前标签页、电影双维筛选、剧集/综艺/类型筛选与追加加载状态。
+- 每次加载 12 条并以 3 列 × 4 行网格连续展示；首批或切换筛选显示骨架屏，上滑接近页面底部时自动请求下一批并按 `stableKey` 去重追加。加载失败保留已展示内容并在网格底部提供内联重试，空尾页关闭继续加载。
 - 点击推荐卡片时调用 `SearchRepository.search(title)` 与 `buildMovieGroups`，由 `selectRecommendationMatch` 优先选择同名、同影视类型且年份最接近的聚合分组并直接打开详情；没有可靠结果时带着片名回退到搜索页，搜索失败则在推荐区显示可重试提示。
 
 ## 5. 详情与续播
@@ -80,7 +81,7 @@ DetailScreen / DetailViewModel
 
 `WatchRecord` / `WatchHistory`：
 
-- 每个 `groupKey` 只保留一条观看记录，最多 48 条（首页每页 12 条，最多 4 页）。
+- 每个 `groupKey` 只保留一条观看记录，最多 48 条（首页按每批 12 条自动追加）。
 - 新记录保存 `variantId`（平台线路 ID）、`source`、`series`；线路顺序变化时优先按 `variantId + source` 重新定位，旧记录回退到 `source + episodes` / `source` / `sourceName` / 原索引。
 - 进度保存在 `filesDir/state/watch_history.json`，通过单线程顺序写入与临时文件原子替换；首次启动自动迁移旧的 `moonwatch_history` SharedPreferences。
 - 完成判定：`durationMs > 0 && position >= duration * 0.96`；完成记录再次播放从头开始。
@@ -88,7 +89,7 @@ DetailScreen / DetailViewModel
 续播入口保持一致：
 
 - 详情页电影卡、选集格、选集面板和底部按钮使用同一套 `resumePositionFor(episodeIndex)`。
-- 首页“播放历史”把未完成的观看记录以 3 列 × 4 行网格分页展示；播放时优先读取 `GroupSnapshotStore` 的完整线路列表，再叠加 `WatchRecord` 的线路、集数与进度，快照缺失时回退到单线路 payload。
+- 首页“播放历史”把未完成的观看记录以 3 列 × 4 行网格展示，初始 12 条，上滑接近历史区底部时自动追加下一批 12 条；播放时优先读取 `GroupSnapshotStore` 的完整线路列表，再叠加 `WatchRecord` 的线路、集数与进度，快照缺失时回退到单线路 payload。
 
 ## 6. 播放器
 

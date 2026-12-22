@@ -33,12 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,7 +51,6 @@ import com.moontv.app.data.ChartGenre
 import com.moontv.app.data.MovieCategory
 import com.moontv.app.data.MovieGroup
 import com.moontv.app.data.MovieRegion
-import com.moontv.app.data.RECOMMENDATION_PAGE_SIZE
 import com.moontv.app.data.RecommendationItem
 import com.moontv.app.data.RecommendationTab
 import com.moontv.app.data.ShowType
@@ -87,17 +82,9 @@ fun HomeRecommendationSection(
     viewModel: HomeViewModel,
     onOpenDetail: (MovieGroup) -> Unit,
     onFallbackSearch: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    onPageChanged: () -> Unit = {}
+    modifier: Modifier = Modifier
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var previousPage by remember { mutableIntStateOf(state.pageIndex) }
-    LaunchedEffect(state.pageIndex) {
-        if (previousPage != state.pageIndex) {
-            previousPage = state.pageIndex
-            onPageChanged()
-        }
-    }
     val openItem: (RecommendationItem) -> Unit = { item ->
         viewModel.openRecommendation(item, onOpenDetail, onFallbackSearch)
     }
@@ -135,7 +122,7 @@ fun HomeRecommendationSection(
         val refreshError = state.error
 
         when {
-            state.items.isEmpty() && (state.loading || state.refreshing) ->
+            state.items.isEmpty() && state.loading ->
                 RecommendationSkeleton()
 
             state.items.isEmpty() && refreshError != null ->
@@ -152,8 +139,6 @@ fun HomeRecommendationSection(
                     state = state,
                     error = refreshError,
                     onRetry = viewModel::retry,
-                    onPrevious = viewModel::previousPage,
-                    onNext = viewModel::nextPage,
                     onOpen = openItem
                 )
         }
@@ -178,7 +163,7 @@ private fun RecommendationHeader() {
         }
         Spacer(Modifier.height(3.dp))
         Text(
-            text = "热门、口碑与分类榜单，每页 12 部，点选自动匹配片源",
+            text = "热门、口碑与分类榜单，上滑自动加载更多",
             style = MaterialTheme.typography.bodySmall,
             color = InkSecondary
         )
@@ -326,20 +311,10 @@ private fun RecommendationContent(
     state: RecommendationUiState,
     error: String?,
     onRetry: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
     onOpen: (RecommendationItem) -> Unit
 ) {
     val items = state.items
     if (items.isEmpty()) return
-    val totalPages = if (state.total > 0) {
-        ((state.total + RECOMMENDATION_PAGE_SIZE - 1) / RECOMMENDATION_PAGE_SIZE)
-            .coerceAtLeast(1)
-    } else {
-        null
-    }
-    val hasNext = state.hasMore &&
-        (totalPages == null || state.pageIndex + 1 < totalPages)
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -348,9 +323,9 @@ private fun RecommendationContent(
         ) {
             Text(
                 text = if (state.total > 0) {
-                    "共 ${state.total} 部 · 每页 $RECOMMENDATION_PAGE_SIZE 部"
+                    "共 ${state.total} 部 · 已加载 ${items.size} 部"
                 } else {
-                    "每页 $RECOMMENDATION_PAGE_SIZE 部"
+                    "已加载 ${items.size} 部"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = InkSecondary,
@@ -391,16 +366,15 @@ private fun RecommendationContent(
                 message = error,
                 onRetry = onRetry
             )
-        }
-        if (state.pageIndex > 0 || hasNext || (totalPages ?: 1) > 1) {
-            GridPager(
-                pageIndex = state.pageIndex,
-                totalPages = totalPages,
-                hasPrevious = state.pageIndex > 0,
-                hasNext = hasNext,
-                loading = state.refreshing,
-                onPrevious = onPrevious,
-                onNext = onNext
+        } else {
+            Spacer(Modifier.height(6.dp))
+            AutoLoadFooter(
+                text = when {
+                    state.loadingMore -> "正在加载更多推荐…"
+                    state.hasMore -> "继续上滑自动加载更多"
+                    else -> "已加载全部 ${items.size} 部"
+                },
+                loading = state.loadingMore
             )
         }
     }
@@ -696,7 +670,7 @@ private fun RefreshErrorBanner(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = "翻页失败：$message",
+            text = "加载更多失败：$message",
             style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
             color = CinemaAmber,
             maxLines = 2,

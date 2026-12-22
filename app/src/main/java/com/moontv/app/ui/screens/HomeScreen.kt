@@ -35,9 +35,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,7 +77,6 @@ import com.moontv.app.ui.theme.InkPrimary
 import com.moontv.app.ui.theme.InkSecondary
 import com.moontv.app.ui.theme.SoftSurface
 import com.moontv.app.util.formatDuration
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private const val HOME_GRID_PAGE_SIZE = 12
@@ -93,27 +92,28 @@ fun HomeScreen(
     val context = LocalContext.current
     val homeViewModel: HomeViewModel = viewModel()
     val homeScrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val pageScrollOffsetPx = with(density) { 32.dp.roundToPx() }
-    var historyHeaderTopPx by remember { mutableIntStateOf(0) }
-    var recommendationTopPx by remember { mutableIntStateOf(0) }
+    val loadMoreThresholdPx = with(density) { 320.dp.roundToPx() }
+    var homeViewportHeightPx by remember { mutableIntStateOf(0) }
+    var historyVisibleCount by rememberSaveable { mutableIntStateOf(HOME_GRID_PAGE_SIZE) }
+    var historyTriggerContentY by remember { mutableIntStateOf(Int.MAX_VALUE) }
     val records by WatchHistory.records.collectAsStateWithLifecycle()
     val updateState by updateViewModel.state.collectAsStateWithLifecycle()
     val visibleRecords = records.filter {
         !it.completed && it.episodes.isNotEmpty() && it.positionMs > 0L
     }
-    val historyPageCount =
-        ((visibleRecords.size + HOME_GRID_PAGE_SIZE - 1) / HOME_GRID_PAGE_SIZE)
-            .coerceAtLeast(1)
-    var historyPage by rememberSaveable { mutableIntStateOf(0) }
-    val safeHistoryPage = historyPage.coerceIn(0, historyPageCount - 1)
-    LaunchedEffect(historyPageCount) {
-        if (historyPage != safeHistoryPage) historyPage = safeHistoryPage
+    val displayedHistory = visibleRecords.take(
+        historyVisibleCount.coerceAtLeast(HOME_GRID_PAGE_SIZE)
+    )
+    val hasMoreHistory = displayedHistory.size < visibleRecords.size
+
+    LaunchedEffect(visibleRecords.size <= HOME_GRID_PAGE_SIZE) {
+        if (visibleRecords.size <= HOME_GRID_PAGE_SIZE) {
+            historyVisibleCount = HOME_GRID_PAGE_SIZE
+            historyTriggerContentY = Int.MAX_VALUE
+        }
     }
-    val pagedHistory = visibleRecords
-        .drop(safeHistoryPage * HOME_GRID_PAGE_SIZE)
-        .take(HOME_GRID_PAGE_SIZE)
+
     val openHistoryRecord: (WatchRecord) -> Unit = { record ->
         val group = GroupSnapshotStore.find(context, record.groupKey)
         val payload = if (group != null) {
@@ -132,14 +132,31 @@ fun HomeScreen(
         }
         PlaybackSession.start(context, payload)
     }
-    val changeHistoryPage: (Int) -> Unit = { requested ->
-        val target = requested.coerceIn(0, historyPageCount - 1)
-        if (target != safeHistoryPage) {
-            historyPage = target
-            coroutineScope.launch {
-                homeScrollState.animateScrollTo(
-                    (historyHeaderTopPx - pageScrollOffsetPx).coerceAtLeast(0)
-                )
+
+    LaunchedEffect(
+        homeScrollState,
+        homeViewportHeightPx,
+        loadMoreThresholdPx,
+        hasMoreHistory,
+        historyVisibleCount,
+        historyTriggerContentY,
+        visibleRecords.size
+    ) {
+        if (homeViewportHeightPx <= 0) return@LaunchedEffect
+        snapshotFlow {
+            homeScrollState.value to homeScrollState.maxValue
+        }.collect { (scrollY, maxScroll) ->
+            if (
+                hasMoreHistory &&
+                historyTriggerContentY != Int.MAX_VALUE &&
+                scrollY + homeViewportHeightPx + loadMoreThresholdPx >= historyTriggerContentY
+            ) {
+                historyTriggerContentY = Int.MAX_VALUE
+                historyVisibleCount = (historyVisibleCount + HOME_GRID_PAGE_SIZE)
+                    .coerceAtMost(visibleRecords.size)
+            }
+            if (maxScroll > 0 && maxScroll - scrollY <= loadMoreThresholdPx) {
+                homeViewModel.loadMore()
             }
         }
     }
@@ -147,6 +164,9 @@ fun HomeScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                homeViewportHeightPx = coordinates.size.height
+            }
             .appBackground()
             .verticalScroll(homeScrollState)
             .statusBarsPadding()
@@ -168,15 +188,10 @@ fun HomeScreen(
             SectionHeader(
                 title = "播放历史",
                 subtitle = "从上次停下的地方接着看",
-                modifier = Modifier
-                    .onGloballyPositioned { coordinates ->
-                        historyHeaderTopPx =
-                            coordinates.positionInRoot().y.roundToInt() + homeScrollState.value
-                    }
-                    .padding(bottom = 12.dp)
+                modifier = Modifier.padding(bottom = 12.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                pagedHistory.chunked(3).forEach { rowRecords ->
+                displayedHistory.chunked(3).forEach { rowRecords ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -194,39 +209,28 @@ fun HomeScreen(
                     }
                 }
             }
-            if (historyPageCount > 1) {
-                GridPager(
-                    pageIndex = safeHistoryPage,
-                    totalPages = historyPageCount,
-                    hasPrevious = safeHistoryPage > 0,
-                    hasNext = safeHistoryPage + 1 < historyPageCount,
-                    loading = false,
-                    onPrevious = {
-                        changeHistoryPage(safeHistoryPage - 1)
-                    },
-                    onNext = {
-                        changeHistoryPage(safeHistoryPage + 1)
+            AutoLoadFooter(
+                text = if (hasMoreHistory) {
+                    "继续上滑自动加载更多历史"
+                } else {
+                    "已显示全部 ${visibleRecords.size} 条历史"
+                },
+                modifier = if (hasMoreHistory) {
+                    Modifier.onGloballyPositioned { coordinates ->
+                        historyTriggerContentY =
+                            coordinates.positionInRoot().y.roundToInt() + homeScrollState.value
                     }
-                )
-            }
+                } else {
+                    Modifier
+                }
+            )
         }
 
         Spacer(Modifier.height(28.dp))
         HomeRecommendationSection(
             viewModel = homeViewModel,
             onOpenDetail = onOpenDetail,
-            onFallbackSearch = onSearchKeyword,
-            modifier = Modifier.onGloballyPositioned { coordinates ->
-                recommendationTopPx =
-                    coordinates.positionInRoot().y.roundToInt() + homeScrollState.value
-            },
-            onPageChanged = {
-                coroutineScope.launch {
-                    homeScrollState.animateScrollTo(
-                        (recommendationTopPx - pageScrollOffsetPx).coerceAtLeast(0)
-                    )
-                }
-            }
+            onFallbackSearch = onSearchKeyword
         )
 
         Spacer(Modifier.height(28.dp))

@@ -38,11 +38,11 @@ data class RecommendationUiState(
     val showType: ShowType = ShowType.ALL,
     val chartGenre: ChartGenre = ChartGenre.DRAMA,
     val items: List<RecommendationItem> = emptyList(),
-    val pageIndex: Int = 0,
+    val nextStart: Int = 0,
     val total: Int = 0,
     val hasMore: Boolean = false,
     val loading: Boolean = false,
-    val refreshing: Boolean = false,
+    val loadingMore: Boolean = false,
     val error: String? = null,
     val fromCache: Boolean = false,
     val resolvingId: String? = null,
@@ -73,7 +73,7 @@ class HomeViewModel internal constructor(
 
     private var loadJob: Job? = null
     private var loadToken = 0
-    private var failedPage: Int? = null
+    private var failedNextStart: Int? = null
     private var resolveJob: Job? = null
     private var failedResolveItem: RecommendationItem? = null
 
@@ -117,97 +117,76 @@ class HomeViewModel internal constructor(
         loadFresh()
     }
 
-    fun nextPage() {
+    /** 上滑自动加载：追加下一批 12 条推荐并去重。 */
+    fun loadMore() {
         val snapshot = _state.value
-        if (snapshot.loading || snapshot.refreshing || !snapshot.hasMore) return
-        navigateToPage(snapshot.pageIndex + 1)
-    }
-
-    fun previousPage() {
-        val snapshot = _state.value
-        if (snapshot.loading || snapshot.refreshing || snapshot.pageIndex <= 0) return
-        navigateToPage(snapshot.pageIndex - 1)
+        if (
+            snapshot.loading ||
+            snapshot.loadingMore ||
+            !snapshot.hasMore ||
+            snapshot.items.isEmpty()
+        ) {
+            return
+        }
+        loadMoreFrom(snapshot.nextStart)
     }
 
     fun retry() {
         val snapshot = _state.value
-        if (snapshot.loading || snapshot.refreshing) return
+        if (snapshot.loading || snapshot.loadingMore) return
         if (snapshot.items.isEmpty()) {
             loadFresh()
         } else {
-            navigateToPage(failedPage ?: snapshot.pageIndex)
+            loadMoreFrom(failedNextStart ?: snapshot.nextStart)
         }
     }
 
-    private fun navigateToPage(targetPage: Int) {
-        if (targetPage < 0) return
+    private fun loadMoreFrom(start: Int) {
         val snapshot = _state.value
         val feed = snapshot.feed
-
         loadJob?.cancel()
-        failedPage = null
+        failedNextStart = null
         val token = ++loadToken
-        _state.update { it.copy(refreshing = true, error = null, resolveError = null) }
+        _state.update { it.copy(loadingMore = true, error = null, resolveError = null) }
         loadJob = viewModelScope.launch {
             try {
                 val page = loadPage(
-                    RecommendationQuery(
-                        feed = feed,
-                        start = targetPage * RECOMMENDATION_PAGE_SIZE
-                    ),
+                    RecommendationQuery(feed = feed, start = start),
                     false
                 )
                 if (token != loadToken || _state.value.feed != feed) return@launch
-                if (page.items.isEmpty() && targetPage > 0) {
-                    // 类型榜接口没有 total：翻到空尾页时保留当前页并关闭下一页。
-                    val currentPage = _state.value.pageIndex
+                if (page.items.isEmpty()) {
+                    // 类型榜接口没有 total：空尾页保留已加载内容并停止继续加载。
                     _state.update {
                         it.copy(
-                            loading = false,
-                            refreshing = false,
-                            hasMore = if (targetPage > currentPage) false else it.hasMore,
+                            loadingMore = false,
+                            hasMore = false,
                             error = null
                         )
                     }
                     return@launch
                 }
-                _state.update {
-                    it.copy(
-                        pageIndex = targetPage,
-                        items = page.items,
-                        total = page.total,
+                _state.update { current ->
+                    current.copy(
+                        items = (current.items + page.items).distinctBy { it.stableKey },
+                        nextStart = start + RECOMMENDATION_PAGE_SIZE,
+                        total = if (page.total > 0) page.total else current.total,
                         hasMore = page.hasMore,
-                        loading = false,
-                        refreshing = false,
+                        loadingMore = false,
                         error = null,
-                        fromCache = page.fromCache
+                        fromCache = current.fromCache || page.fromCache
                     )
                 }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 if (token != loadToken || _state.value.feed != feed) return@launch
-                failedPage = targetPage
+                failedNextStart = start
                 _state.update {
-                    if (it.items.isEmpty()) {
-                        it.copy(
-                            pageIndex = 0,
-                            items = emptyList(),
-                            total = 0,
-                            hasMore = false,
-                            loading = false,
-                            refreshing = false,
-                            error = error.message ?: "推荐加载失败，请稍后重试",
-                            fromCache = false
-                        )
-                    } else {
-                        it.copy(
-                            loading = false,
-                            refreshing = false,
-                            error = error.message
-                                ?: "加载第 ${targetPage + 1} 页失败，请稍后重试"
-                        )
-                    }
+                    it.copy(
+                        loadingMore = false,
+                        error = error.message ?: "加载更多失败，请稍后重试"
+                    )
                 }
             }
         }
@@ -215,18 +194,18 @@ class HomeViewModel internal constructor(
 
     private fun loadFresh() {
         loadJob?.cancel()
-        failedPage = null
+        failedNextStart = null
         failedResolveItem = null
         val token = ++loadToken
         val feed = _state.value.feed
         _state.update {
             it.copy(
-                pageIndex = 0,
                 items = emptyList(),
+                nextStart = 0,
                 total = 0,
                 hasMore = false,
                 loading = true,
-                refreshing = false,
+                loadingMore = false,
                 error = null,
                 fromCache = false,
                 resolveError = null
@@ -238,12 +217,12 @@ class HomeViewModel internal constructor(
                 if (token != loadToken || _state.value.feed != feed) return@launch
                 _state.update {
                     it.copy(
-                        pageIndex = 0,
                         items = page.items,
+                        nextStart = RECOMMENDATION_PAGE_SIZE,
                         total = page.total,
                         hasMore = page.hasMore,
                         loading = false,
-                        refreshing = false,
+                        loadingMore = false,
                         error = null,
                         fromCache = page.fromCache
                     )
@@ -252,15 +231,14 @@ class HomeViewModel internal constructor(
                 throw error
             } catch (error: Exception) {
                 if (token != loadToken || _state.value.feed != feed) return@launch
-                failedPage = 0
                 _state.update {
                     it.copy(
-                        pageIndex = 0,
                         items = emptyList(),
+                        nextStart = 0,
                         total = 0,
                         hasMore = false,
                         loading = false,
-                        refreshing = false,
+                        loadingMore = false,
                         error = error.message ?: "推荐加载失败，请稍后重试",
                         fromCache = false
                     )

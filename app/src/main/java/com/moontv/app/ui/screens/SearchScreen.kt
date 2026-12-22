@@ -64,7 +64,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,6 +121,7 @@ import com.moontv.app.ui.theme.InkSecondary
 import com.moontv.app.ui.theme.InkTertiary
 import com.moontv.app.ui.theme.SoftSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
@@ -220,6 +223,7 @@ fun SearchScreen(onOpenDetail: (MovieGroup) -> Unit) {
                     onFilter = viewModel::setTypeFilter,
                     onToggleShowAll = viewModel::toggleShowAll,
                     onRetry = viewModel::retry,
+                    onLoadMore = viewModel::loadMore,
                     onClear = {
                         viewModel.clearQuery()
                         focusRequester.requestFocus()
@@ -490,8 +494,30 @@ private fun ResultsContent(
     onFilter: (TypeFilter) -> Unit,
     onToggleShowAll: () -> Unit,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     onClear: () -> Unit
 ) {
+    val latestState by rememberUpdatedState(state)
+    val latestOnLoadMore by rememberUpdatedState(onLoadMore)
+    LaunchedEffect(gridState) {
+        snapshotFlow {
+            val info = gridState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            lastVisible to info.totalItemsCount
+        }
+            .distinctUntilChanged()
+            .collect { (lastVisible, totalItems) ->
+                val current = latestState
+                if (
+                    current.hasMore &&
+                    totalItems > 0 &&
+                    lastVisible >= totalItems - 4
+                ) {
+                    latestOnLoadMore()
+                }
+            }
+    }
+
     Box(Modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -581,11 +607,25 @@ private fun ResultsContent(
                         )
                     }
                 }
-                else -> items(state.displayedGroups, key = { it.key }) { group ->
-                    SearchResultCard(
-                        group = group,
-                        onClick = { onOpenDetail(group) }
-                    )
+                else -> {
+                    items(state.visibleGroups, key = { it.key }) { group ->
+                        SearchResultCard(
+                            group = group,
+                            onClick = { onOpenDetail(group) }
+                        )
+                    }
+                    item(
+                        span = { GridItemSpan(maxLineSpan) },
+                        key = "results-auto-load-footer"
+                    ) {
+                        AutoLoadFooter(
+                            text = if (state.hasMore) {
+                                "继续上滑自动加载更多"
+                            } else {
+                                "已加载全部 ${state.displayedGroups.size} 个结果"
+                            }
+                        )
+                    }
                 }
             }
         }
